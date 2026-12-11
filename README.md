@@ -1,100 +1,148 @@
 # Rox-Engine
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
-[![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)]()
-[![Contributors](https://img.shields.io/github/contributors/Torox-Lab/rox-engine.svg)](https://github.com/Torox-Lab/rox-engine/graphs/contributors)
-[![Stars](https://img.shields.io/github/stars/Torox-Lab/rox-engine.svg?style=social&label=Star)](https://github.com/Torox-Lab/rox-engine)
+[![License](https://img.shields.io/badge/license-Torox%20Dual%20License-blue.svg)](LICENSE.md)
+[![Status](https://img.shields.io/badge/status-alpha-orange.svg)](#project-status)
+[![Contributors](https://img.shields.io/github/contributors/Torox-Labs/rox-engine.svg)](https://github.com/Torox-Labs/rox-engine/graphs/contributors)
+[![Stars](https://img.shields.io/github/stars/Torox-Labs/rox-engine.svg?style=social&label=Star)](https://github.com/Torox-Labs/rox-engine)
 
 > **"Games are built by developers, run by players, and owned by communities."**
 
-Rox-Engine is an innovative, decentralized game engine/framework written in **C++**, designed to revolutionize the development of Web3-native games. It empowers developers to create immersive, secure, and decentralized gaming experiences with advanced cryptographic features and seamless blockchain integration.
+Rox-Engine is a game engine/framework written in **C++17**, built with the long-term goal of making **Web3-native, decentralized games** easier to create. The vision is peer-to-peer multiplayer, privacy-preserving networking, zero-knowledge proofs and blockchain integration.
 
-**Note:** Rox-Engine is currently in its early development stages (Alpha phase). We are actively expanding its capabilities and maintaining consistency across our repositories:
+> [!NOTE]
+> **Rox-Engine is in early Alpha.** Today the repository contains the foundation of the engine: the core (app/window, logging, math, memory, input, resources, formats), an OpenGL-based renderer and a scene layer. The Web3 features described under [Vision](#vision-key-features) are **planned, not implemented yet**. See [Project Status](#project-status) for an honest breakdown.
 
-- [Rox-Engine](https://github.com/Torox-Lab/rox-engine)
-- [Torox-Math](https://github.com/Torox-Lab/torox-math)
-- [Orox-Token](https://github.com/Torox-Lab/orox-token)
-- [Torox-SDK](https://github.com/Torox-Lab/torox-sdk)
+Related repositories in the Torox-Labs organization:
+
+- [Rox-Engine](https://github.com/Torox-Labs/rox-engine) (this repository)
+- [Torox-Math](https://github.com/Torox-Labs/torox-math)
+- [Orox-Token](https://github.com/Torox-Labs/orox-token)
+- [Torox-SDK](https://github.com/Torox-Labs/torox-sdk)
+- [P2P Game Sample](https://github.com/Torox-Labs/p2p-game-sample)
 
 Contributions from the community are highly encouraged!
 
 ## Table of Contents
 
-- [Key Features](#key-features)
-  - [P2P Networking for Game Connectivity](#p2p-networking-for-game-connectivity)
-  - [Anonymity Network Integration](#anonymity-network-integration)
-  - [Zero-Knowledge Proofs (ZKPs)](#zero-knowledge-proofs-zkps)
-  - [Distributed Ledger Technology](#distributed-ledger-technology)
-  - [Comprehensive Web3 Integration](#comprehensive-web3-integration)
-  - [Wallet Integration via Browser](#wallet-integration-via-browser)
+- [Project Status](#project-status)
+- [What We Are Doing Next](#what-we-are-doing-next)
+- [Learning Path](#learning-path)
+- [Vision (Key Features)](#vision-key-features)
+- [Sandbox UI](#sandbox-ui)
 - [Architecture Overview](#architecture-overview)
+- [Repository Layout](#repository-layout)
 - [Getting Started](#getting-started)
   - [Prerequisites](#prerequisites)
-  - [Installation](#installation)
+  - [Build](#build)
   - [Basic Usage](#basic-usage)
+  - [Troubleshooting](#troubleshooting)
 - [Documentation](#documentation)
 - [Roadmap](#roadmap)
-  - [Phase 1: Core Development (Current Stage)](#phase-1-core-development-current-stage)
-  - [Phase 2: Feature Expansion](#phase-2-feature-expansion)
-  - [Phase 3: Optimization and Security](#phase-3-optimization-and-security)
-  - [Phase 4: Community and Ecosystem Building](#phase-4-community-and-ecosystem-building)
+- [Glossary](#glossary)
 - [Contributing](#contributing)
 - [License](#license)
 - [Contact](#contact)
-- [Important Notice](#important-notice)
 
 ---
 
-## Key Features
+## Project Status
+
+| Area                                          | Status         | Notes                                                                 |
+| --------------------------------------------- | -------------- | --------------------------------------------------------------------- |
+| Core (app, logger, math, memory, input, etc.) | In progress    | Lives in `Engine/RoxCore`.                                            |
+| OpenGL renderer and scene layer               | In progress    | Lives in `Engine/RoxGraphics`. Uses [glad](https://glad.dav1d.de/).   |
+| Windows support                               | Working        | Native window via the Win32 platform adapter.                         |
+| Linux support                                 | Partial        | The project configures and compiles with CMake and GCC. A Linux window adapter is not finished yet. |
+| macOS / iOS / Android / WebAssembly           | Early scaffolding | Platform hooks exist in CMake; not verified.                       |
+| P2P networking                                | Not started    | Planned.                                                              |
+| Blockchain, wallets, ZKPs, anonymity networks | Not started    | Planned (see [Vision](#vision-key-features)).                         |
+| Sandbox UI / editor                           | Concept        | The screenshot below is a design preview.                             |
+
+_Last verified: December 11, 2026 (Linux build with GCC 13 / CMake)._
+
+## What We Are Doing Next
+
+Our current focus (Phase 1 of the [Roadmap](#roadmap)):
+
+1. **Stabilize the core on every platform.** Finish the Linux window/platform adapter, then verify macOS.
+2. **Make the project easy to build and learn.** Clear build steps, a working example, and better docs (this README is the first step).
+3. **Add a minimal sample app** that opens a window and renders a triangle using `RoxApp` and the renderer.
+4. **Prototype basic P2P networking** so two game instances can exchange messages.
+5. **Design the blockchain abstraction layer** (interfaces first, no chain-specific code yet).
+
+Want to help? Look at the list above and open an issue to say which item you would like to take.
+
+## Learning Path
+
+New to game engines, C++ or Web3? You do not have to understand everything at once. Follow this order:
+
+1. **Build the project** using [Getting Started](#getting-started) and confirm it compiles.
+2. **Read the [Architecture Overview](#architecture-overview)** and [Repository Layout](#repository-layout) to see how the pieces fit.
+3. **Read `Engine/RoxCore/RoxApp`.** It is the entry point of every game: it creates the window and runs the main loop (`onInit`, `onFrame`, ...).
+4. **Read `Engine/RoxGraphics/RoxRender`.** This is where drawing happens (OpenGL, shaders, textures, buffers).
+5. **Read `Engine/RoxGraphics/RoxScene`.** Cameras, meshes, materials and transforms.
+6. **Skim the [Glossary](#glossary)** whenever a Web3 or graphics term is unfamiliar.
+7. **Pick a small task** (a typo, a doc improvement, a platform fix) and make your first pull request. See [Contributing](#contributing).
+
+Useful background reading:
+
+- [LearnOpenGL](https://learnopengl.com/) for rendering concepts.
+- [CMake Tutorial](https://cmake.org/cmake/help/latest/guide/tutorial/index.html) for the build system.
+- [Game Programming Patterns](https://gameprogrammingpatterns.com/) for the game loop and engine architecture.
+- [Ethereum.org: Intro to Ethereum](https://ethereum.org/en/developers/docs/intro-to-ethereum/) and [Zero-Knowledge Proofs explained](https://ethereum.org/en/zero-knowledge-proofs/) for the Web3 vision.
+
+## Vision (Key Features)
+
+> [!IMPORTANT]
+> Everything in this section describes **where Rox-Engine is going**, not what is available today.
 
 ### P2P Networking for Game Connectivity
 
-- **Decentralized Multiplayer:** Enables direct peer-to-peer connections between players, allowing each game instance to function as a node within a decentralized network.
-- **Serverless Architecture:** Eliminates reliance on centralized servers, reducing costs and single points of failure.
-- **Scalable Networking:** Designed to support a large number of concurrent players with efficient resource utilization.
+- **Decentralized multiplayer:** direct peer-to-peer connections, with each game instance acting as a node.
+- **Serverless architecture:** removes dependence on centralized servers, lowering cost and single points of failure.
+- **Scalable networking:** designed to support many concurrent players efficiently.
 
 ### Anonymity Network Integration
 
-- **Enhanced Privacy:** Plans to integrate with anonymity networks such as Tor or I2P to conceal players' IP addresses and metadata.
-- **Secure Communication:** Utilizes encrypted channels to protect data exchange between nodes.
-- **User Safety:** Protects players from potential DDoS attacks and location tracking.
+- **Enhanced privacy:** planned integration with networks such as Tor or I2P to hide players' IP addresses and metadata.
+- **Secure communication:** encrypted channels between nodes.
+- **User safety:** protection from DDoS attacks and location tracking.
 
 ### Zero-Knowledge Proofs (ZKPs)
 
-- **Secure Verification:** Implements experimental ZKP mechanisms, allowing players to prove ownership of in-game assets without revealing sensitive information.
-- **Anti-Cheating Measures:** Verifies player actions and transactions without exposing underlying data, reducing fraud and cheating.
-- **Cryptographic Innovations:** Explores cutting-edge cryptographic techniques to enhance game security and integrity.
+- **Secure verification:** experimental ZKP mechanisms so players can prove ownership of in-game assets without revealing sensitive data.
+- **Anti-cheating:** verify player actions without exposing the underlying data.
+- **Cryptographic research:** exploring techniques to improve game security and integrity.
 
-  _Note:_ ZKPs are advanced cryptographic protocols that enable one party (the prover) to prove to another (the verifier) that a statement is true without revealing any information beyond the validity of the statement itself.
+_In short:_ a ZKP lets one party (the prover) convince another (the verifier) that a statement is true without revealing anything beyond that fact.
 
 ### Distributed Ledger Technology
 
-- **Blockchain Integration:** Synchronizes game state across all nodes using blockchain technology.
-- **Consensus Mechanisms:** Implements consensus algorithms (e.g., Proof of Stake, Practical Byzantine Fault Tolerance) to ensure fairness and consistency.
-- **Immutable Records:** Maintains a tamper-proof ledger of game events, transactions, and player interactions.
+- **Blockchain integration:** synchronize game state across nodes.
+- **Consensus mechanisms:** e.g. Proof of Stake or Practical Byzantine Fault Tolerance, for fairness and consistency.
+- **Immutable records:** a tamper-proof ledger of game events and transactions.
 
 ### Comprehensive Web3 Integration
 
-- **Asset Management:** Supports the creation and integration of NFTs and other blockchain-based assets within games.
-- **Smart Contract Interaction:** Provides interfaces for seamless interaction with smart contracts on various blockchain networks.
-- **Developer Tools and SDKs:** Offers a suite of tools and libraries in C++ to streamline the development process and reduce complexity.
+- **Asset management:** NFTs and other blockchain-based assets.
+- **Smart contract interaction:** interfaces for contracts on various chains.
+- **Developer tools and SDKs:** C++ libraries to reduce complexity.
 
 ### Wallet Integration via Browser
 
-- **Seamless Wallet Connections:** Enables players to connect their crypto wallets through their web browsers, similar to popular Web3 applications and games.
-- **Enhanced User Experience:** Simplifies the process of linking wallets without requiring in-game software modifications.
-- **Security and Privacy:** Ensures secure handling of wallet data and transactions through encrypted communication channels.
-- **Cross-Platform Compatibility:** Supports major wallet providers and browsers, ensuring broad accessibility for players.
+- **Seamless wallet connections** through the player's web browser, similar to popular Web3 apps.
+- **No in-game software changes** required to link a wallet.
+- **Secure and cross-platform:** encrypted communication and support for major wallets and browsers.
 
 ## Sandbox UI
 
-The Rox Engine includes a **Sandbox UI** for visually designing and testing your Web3-native games.
+The Rox Engine will include a **Sandbox UI** for visually designing and testing Web3-native games. The image below is a **design preview** of the planned experience.
 
 ![Sandbox UI Demo](docs/sandbox-ui.png)
 
 ## Architecture Overview
 
-### Mermaid Diagram (Live, editable)
+The diagram shows the **target** architecture. Parts that already exist are the Runtime's rendering, and the core modules; networking and blockchain layers are planned.
 
 ```mermaid
 graph LR
@@ -107,180 +155,176 @@ graph LR
   Runtime -->|On-Chain Calls| BAL
 ```
 
-### PNG/SVG Image
-
 ![Rox Engine Architecture Overview](docs/architecture-overview.png)
 
-[Mermaid Live Editor](https://mermaid.live/view#pako:eNptkm1r2zAQx7_KcS_GRh3XifOw-MXAdUMouJ1JGIPOe6HaWiJiSUaWWdIk331nxdlWqF7pHn7_053uiIUuOUa4MazeQrrKFcCiFFabHzmu9L43cvwJg8GX02Jfa2ObE9y1oiozUfNKKE6pzoYPcM_rSh8kVxauUWI71TeEE1tLZiwkWlnDCgvx3QPpxmmnVuliV2yZUBC_NC4stIKUHbi5ysWpE1llCVF_8wle2C03vJVwC5muDhsCb8H3_R68NOTYJZMc4qbhXUerVlkhed92b8HH5OaG8O_x-vFTL3ANuepcldwItTnBMvtG7LKboygaiLOHd_KfuP2tzc4B2SgjIBUv9aimEknbWC077zvcVzVI3DgSVlWNGxN69GmixMialnsouZGsM_HYwTnSFCTNPqJrycwux1ydiamZetZaXjGj280Wo1-sashq65JZfi8YrcO_FNdjouk5GE2cAkZH3GMUjvxxOJsMp_NwHEznwczDA3nHgf85DMLhJBzOhpNgfvbw1ZUk_2w8__94yN13PF620C3j-Q8qGNUg) | [Kroki](https://kroki.io/mermaid/svg/eNplkE1qwzAQRvc9xaBFaQl2IAcoKI4xAbcVDqULk4ViD7aIfowk0xh8-CpyUijZaTTfe8NMZ_nQQ1k9AeSt8MbWpDKX25scIUne5vwyGOvdDNtRyJaJAaXQWJNYwjPscJBmUqg93JvkGIT_4tF0UNx6yIz2ljce6HYfpLQMKmmac9NzoYGeXOwKo6HkE9rFRctoqFgWkL90TXLfo8VRwRqYkVMXqDWkaRqpZY0IFlwhUOfwukg1ai8ULrveCnjJVqvAftPD-2uk7404F3WLVuhuhoJ91aS43k00DijbP4Q_0P8Ye45ptmE1KcVp2AxBno3OG3X9fIA-dZLFA2RcShfv8gv9g4bn).
+Rox-Engine is modular. The planned modules are:
 
-Rox-Engine's architecture is modular and extensible, consisting of the following core components:
+- **Game Engine Core** (exists): rendering, input handling, scene management, resources.
+- **Networking Module** (planned): P2P connections and network topology.
+- **Blockchain Module** (planned): transactions, smart contracts and assets.
+- **Security Module** (planned): cryptography, ZKPs and anonymity features.
+- **Wallet Integration Module** (planned): secure wallet connections via the browser.
+- **SDK and APIs** (planned): tools for building and customizing games.
 
-- **Networking Module:** Handles P2P connections, data transmission, and network topology management.
-- **Blockchain Module:** Manages blockchain interactions, including transactions, smart contracts, and asset management.
-- **Security Module:** Implements cryptographic functions, ZKPs, and anonymity features.
-- **Game Engine Core:** Provides essential game development functionalities like rendering, physics, input handling, and scene management.
-- **Wallet Integration Module:** Facilitates secure connections between the game engine and players crypto wallets via web browsers.
-- **SDK and APIs:** Offers a set of tools and interfaces for developers to build and customize their games efficiently.
+## Repository Layout
+
+```text
+rox-engine/
+├── CMakeLists.txt          # Top-level build configuration
+├── Dependencies/           # Third-party code (currently glad, the OpenGL loader)
+├── Engine/
+│   ├── rox_engine.h/.cpp   # The rox_engine shared library target
+│   ├── RoxCore/            # App/window, logger, math, memory, input, resources, formats, system
+│   └── RoxGraphics/        # RoxRender (OpenGL renderer) and RoxScene (scene graph)
+├── docs/                   # Images and documentation assets
+├── LICENSE.md
+└── README.md
+```
 
 ## Getting Started
 
 ### Prerequisites
 
-- **Operating System:**
+- **Operating system:** Windows 10+ (best supported), Linux (compiles; window support in progress). Other platforms are experimental.
+- **Compiler:** a C++17 compiler (MSVC 2019+, GCC 9+ or Clang 10+).
+- **Build system:** [CMake](https://cmake.org/download/) 3.21 or higher.
+- **Graphics:** a GPU/driver with OpenGL support. The OpenGL loader (glad) is bundled in `Dependencies/`.
 
-  - Windows 10 or higher
+Nothing else needs to be installed to build the engine today. Boost, OpenSSL, Torox-Math and Orox-Token are **not required**; they may be integrated in later phases.
 
-- **Compiler:**
+Quick install of the toolchain on Ubuntu/Debian:
 
-  - A modern C++ compiler (e.g., MSVC 2015+)
+```bash
+sudo apt-get install build-essential cmake git
+```
 
-- **Build System:**
+### Build
 
-  - CMake 3.21 or higher
+```bash
+git clone https://github.com/Torox-Labs/rox-engine.git
+cd rox-engine
 
-- **Dependencies:**
-  - **OpenGL:** For rendering graphics. [Installation Guide](https://www.opengl.org/wiki/Getting_Started)
-  - **Boost Libraries:** [Installation Guide](https://www.boost.org/doc/libs/1_76_0/more/getting_started/index.html)
-  - **OpenSSL:** For cryptographic functions. [Installation Guide](https://www.openssl.org/source/)
-  - **[Torox-Math Library](https://github.com/Torox-Lab/torox-math):** For advanced mathematical functions.
-  - **[Orox-Token Library](https://github.com/Torox-Lab/orox-token):** For token and blockchain interactions.
+# 1. Configure
+cmake -S . -B build
 
-_Note:_ Torox-Math, Torox-Token are under consideration for future integration and are not required at this stage.
+# 2. Compile
+cmake --build build
 
-### Installation
+# Optional: choose a build type (Debug is the default)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
 
-1. **Clone the Repository**
+On success you will find the static libraries and the `rox_engine` shared library under `build/lib/` (on Windows with Visual Studio, in `build/lib/Debug` or `build/lib/Release`).
 
-   ```bash
-   git clone https://github.com/Torox-Lab/rox-engine.git
-   cd rox-engine
-   ```
-
-2. **Initialize Submodules**
-
-   If using Git submodules for dependencies:
-
-   ```bash
-   git submodule update --init --recursive
-   ```
-
-3. **Install Dependencies**
-
-   Ensure all external libraries are installed and properly linked. Refer to the [Prerequisites](#prerequisites) section for installation guides.
-
-4. **Build the Engine**
-
-   ```bash
-   mkdir build && cd build
-   cmake ..
-   ```
+> [!NOTE]
+> The repository does not use Git submodules, so no `git submodule` step is needed.
 
 ### Basic Usage
 
-After building the engine, you can start creating your game project:
+> [!WARNING]
+> The engine API is still changing and there is no project generator script yet. For a working game template, see the [P2P Game Sample](https://github.com/Torox-Labs/p2p-game-sample).
 
-1. **Create a New Project**
-
-   Use the provided project generator script << Not available yet. you will need to go to [Peer to Peer Games](https://github.com/Torox-Labs/p2p-game-sample) >>:
-
-   ```bash
-   ./tools/create_project.sh MyGameProject
-   ```
-
-2. **Include Rox-Engine Headers**
-
-   In your C++ source files:
-
-   ```cpp
-   #include <RoxApp/RoxApp.h>
-   ```
-
-   _Note:_ Currently, to use the engine, you need to include `RoxApp/RoxApp.h`. We plan to update this to `Rox/Rox.h` in future releases for consistency.
-
-3. **Initialize the Engine**
+A game derives from `RoxApp::RoxApp` and overrides the lifecycle callbacks:
 
 ```cpp
+#include <RoxApp/RoxApp.h>
+
 class MyGame : public RoxApp::RoxApp
 {
- // Your game logic here
-
 private:
-  bool onSplash() override
-  {
-    ...
-  }
-  bool onInit() override
-  {
-    ...
-  }
-  void onFrame(unsigned int dt) override
-  {
-    ...
-  }
+    bool onSplash() override
+    {
+        // Return true to show a splash screen first
+        return false;
+    }
 
-  ...
+    void onInit() override
+    {
+        // Load resources, create the scene
+    }
+
+    void onFrame(unsigned int dt) override
+    {
+        // Update and draw. `dt` is the time since the last frame (ms).
+    }
 };
 
-int main() {
-     MyGame my_game;
-     RoxLogger::log() << "My Game\n";
-     app.startWindow(100, 100, 640, 480, 0);
-     return 0;
- };
+int main()
+{
+    MyGame game;
+    RoxLogger::log() << "My Game\n";
+    game.startWindowed(100, 100, 640, 480, 0); // x, y, width, height, antialiasing
+    return 0;
+}
 ```
 
-4. **Build and Run Your Game**
+_Notes:_
 
-   Use your preferred build system to compile and run your game project.
+- The include path is currently `RoxApp/RoxApp.h`. We plan to rename it to `Rox/Rox.h` in a future release for consistency.
+- This snippet shows the intended structure; check `Engine/RoxCore/RoxApp/RoxApp.h` for the exact, current signatures.
+
+### Troubleshooting
+
+| Problem                                        | Fix                                                                                          |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `CMake 3.21 or higher is required`             | Upgrade CMake from [cmake.org](https://cmake.org/download/) (or `pip install cmake`).        |
+| `No CMAKE_CXX_COMPILER could be found`         | Install a compiler (`build-essential` on Linux, "Desktop development with C++" on Windows).  |
+| Build is slow                                  | Use parallel builds: `cmake --build build -j 4`.                                             |
+| Stale or confusing build errors                | Delete the `build/` folder and configure again.                                              |
+
+Still stuck? [Open an issue](https://github.com/Torox-Labs/rox-engine/issues) with your OS, compiler and the full error output.
 
 ---
 
 ## Documentation
 
-Comprehensive documentation is being developed and will include:
+Documentation is still being developed. Planned content:
 
-- **API Reference:** Detailed descriptions of all classes, functions, and modules.
-- **Tutorials:** Step-by-step guides for common tasks and features.
-- **Sample Projects:** Example game projects demonstrating various engine capabilities.
-- **Integration Guides:** Instructions on integrating with different blockchain networks, anonymity services, and wallet providers.
+- **API reference** for all classes and modules.
+- **Tutorials:** step-by-step guides for common tasks.
+- **Sample projects** demonstrating engine capabilities.
+- **Integration guides** for blockchains, anonymity services and wallet providers.
 
-Documentation will be available in the `/docs` directory and online at [docs.torox.org](https://docs.torox.org) _(coming soon)_.
+For now, the best documentation is this README and the source code under `Engine/`. The `/docs` directory currently only holds images. A documentation website at [docs.torox.org](https://docs.torox.org) is _coming soon_.
 
 ---
 
 ## Roadmap
 
-Our roadmap outlines the planned development stages of Rox-Engine:
+Legend: `[x]` done, `[ ]` not done yet, **(in progress)** being worked on.
 
 ### Phase 1: Core Development (Current Stage)
 
-- [x] Set up project repository and development environment.
-- [x] Establish the foundational codebase for Rox-Engine.
-- Develop core engine functionalities (rendering, physics, input handling) using OpenGL.
-- [ ] Implement basic P2P networking capabilities.
-- [ ] Establish initial blockchain interaction layer.
-- [ ] Release Alpha version for internal testing.
+- [x] Set up the project repository and development environment.
+- [x] Establish the foundational codebase.
+- [x] Build the project with CMake on Windows and Linux.
+- [ ] **(in progress)** Develop core engine functionality (rendering, input handling, scene management) using OpenGL.
+- [ ] **(in progress)** Complete Linux platform support (window adapter), then macOS and iOS.
+- [ ] Add a minimal sample app (window + triangle).
+- [ ] Implement basic P2P networking.
+- [ ] Establish the initial blockchain interaction layer.
+- [ ] Release an Alpha version for internal testing.
 
 ### Phase 2: Feature Expansion
 
-- [ ] Enhance P2P networking with NAT traversal and connection stability improvements.
-- [ ] Integrate [Torox-Math](https://github.com/Torox-Lab/torox-math) for advanced mathematical computations.
-- [ ] Implement anonymity network support (Tor/I2P integration).
-- [ ] Develop experimental ZKP functionalities for secure verification.
-- [ ] Introduce smart contract interaction capabilities.
-- [ ] Implement Wallet Integration via Browser for seamless crypto wallet connections.
-- [ ] Evaluate and possibly integrate SDL3 and Assimp for additional functionality.
-- [ ] Release Beta version for community testing.
+- [ ] Improve P2P networking with NAT traversal and connection stability.
+- [ ] Integrate [Torox-Math](https://github.com/Torox-Labs/torox-math) for advanced math.
+- [ ] Add anonymity network support (Tor/I2P).
+- [ ] Develop experimental ZKP functionality.
+- [ ] Add smart contract interaction.
+- [ ] Implement wallet integration via the browser.
+- [ ] Evaluate SDL3 and Assimp.
+- [ ] Release a Beta version for community testing.
 
 ### Phase 3: Optimization and Security
 
-- [ ] Optimize engine performance for various platforms.
-- [ ] Conduct security audits and vulnerability assessments.
-- [ ] Refine ZKP implementations and test extensively.
-- [ ] Enhance consensus algorithms for distributed ledger synchronization.
+- [ ] Optimize performance across platforms.
+- [ ] Run security audits and vulnerability assessments.
+- [ ] Refine and test ZKP implementations.
+- [ ] Improve consensus algorithms for ledger synchronization.
 - [ ] Expand documentation and create developer tutorials.
-- [ ] Implement comprehensive Wallet Integration features and support for major wallet providers.
-- [ ] Release Version 1.0 for public use.
+- [ ] Support major wallet providers.
+- [ ] Release Version 1.0.
 
 ### Phase 4: Community and Ecosystem Building
 
@@ -288,87 +332,82 @@ Our roadmap outlines the planned development stages of Rox-Engine:
 - [ ] Host developer workshops and webinars.
 - [ ] Encourage community contributions and third-party integrations.
 - [ ] Explore partnerships with blockchain platforms and gaming studios.
-- [ ] Continuously update and improve the engine based on feedback.
+- [ ] Continuously improve the engine based on feedback.
 - [ ] Develop a marketplace for Web3 assets and plugins.
 
-##
+---
 
-- [ ] Incomplete Task
-- In progress
-- [x] Completed Task
+## Glossary
+
+| Term                          | Meaning                                                                                   |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| **Game loop**                 | The cycle that reads input, updates the game and draws a frame, many times per second.    |
+| **OpenGL**                    | A cross-platform graphics API used to draw on the GPU.                                    |
+| **glad**                      | A small library that loads OpenGL functions at runtime.                                   |
+| **Shader**                    | A small program that runs on the GPU to decide how things look.                           |
+| **P2P (peer-to-peer)**        | Players connect directly to each other instead of through a central server.               |
+| **Blockchain / ledger**       | A shared, tamper-resistant record of transactions kept by many computers.                 |
+| **Smart contract**            | A program that runs on a blockchain and enforces rules automatically.                     |
+| **NFT**                       | A unique digital token on a blockchain, often used to represent in-game items.            |
+| **ZKP (zero-knowledge proof)**| A way to prove something is true without revealing the underlying data.                   |
+| **Tor / I2P**                 | Networks that hide users' IP addresses by routing traffic through multiple relays.        |
+| **WASM (WebAssembly)**        | A format that lets compiled code (such as C++) run in web browsers.                       |
 
 ---
 
 ## Contributing
 
-We are excited to collaborate with developers and enthusiasts who share our vision. To contribute:
+We are excited to collaborate with developers and enthusiasts who share our vision.
 
-1. **Fork the Repository**
-
-   Click the "Fork" button at the top right of this page.
-
-2. **Create a Feature Branch**
+1. **Fork** the repository using the "Fork" button at the top right of this page.
+2. **Create a feature branch:**
 
    ```bash
    git checkout -b feature/YourFeature
    ```
 
-3. **Commit Your Changes**
+3. **Make your changes** and confirm the project still builds (see [Build](#build)).
+4. **Commit** with a clear message:
 
    ```bash
    git commit -m "Add YourFeature"
    ```
 
-4. **Push to Your Fork**
+5. **Push** to your fork:
 
    ```bash
    git push origin feature/YourFeature
    ```
 
-5. **Submit a Pull Request**
+6. **Open a pull request** describing what you changed and why.
 
-   Open a pull request detailing your changes and contributions.
-
-Please refer to our [Contributing Guidelines](CONTRIBUTING.md) for more information.
+New here? Documentation fixes, build testing on your platform and small bug fixes are great first contributions. A dedicated `CONTRIBUTING.md` is planned.
 
 ---
 
 ## License
 
-Rox-Engine is licensed under the [MIT License](LICENSE.md), allowing you flexibility in how you use the engine in your projects.
+Rox-Engine is **not** MIT-licensed. It uses the Torox dual-license system described in [LICENSE.md](LICENSE.md):
+
+- a **Free Use License** for non-commercial and commercial use under specific conditions, and
+- a **Commercial License** for use on proprietary platforms (for example PlayStation, Xbox and Nintendo systems).
+
+Please read [LICENSE.md](LICENSE.md) for the full terms before using the engine in a product.
 
 ---
 
 ## Contact
 
-For inquiries, support, or feedback:
-
 - **Email:** [support@torox.org](mailto:support@torox.org)
 - **Website:** [torox.org](https://torox.org)
-- **GitHub Issues:** [Submit an issue](https://github.com/Torox-Lab/rox-engine/issues)
+- **GitHub Issues:** [Submit an issue](https://github.com/Torox-Labs/rox-engine/issues)
 
 ---
 
-## Important Notice
+## Acknowledgments
 
-_Rox-Engine is currently in active development and certain features are in the conceptual or experimental stages. We are committed to transparency and will keep the community updated on our progress through regular commits and roadmap adjustments._
+Thank you to all contributors, supporters and the open-source community for your input and collaboration.
 
-_We invite you to join us on this exciting journey to pioneer the future of decentralized, community-driven gaming._
+_Rox-Engine is in active development. Some features are conceptual or experimental, and we will keep the community updated through regular commits and roadmap adjustments._
 
----
-
-_By focusing on creating a robust and decentralized game engine, we believe that Rox-Engine embodies the spirit of community-driven development where games are truly built by developers, run by players, and owned by communities._
-
----
-
-# Acknowledgments
-
-We would like to thank all contributors, supporters, and the open-source community for their invaluable input and collaboration.
-
----
-
-**Note:** This README is intended to provide an overview of Rox-Engine's vision and direction. We encourage developers and enthusiasts to contribute, provide feedback, and help shape the future of decentralized gaming.
-
----
-
-_Last updated on, Jun 21, 2025_
+_Last updated: December 11, 2026_
