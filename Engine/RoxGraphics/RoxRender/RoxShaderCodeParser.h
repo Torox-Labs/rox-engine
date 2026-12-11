@@ -30,7 +30,7 @@ namespace RoxRender
 	public:
 		bool convertToHlsl();
 		bool convertToGlsl();
-		bool convertToGlsl3();
+		bool convertToGlsl3(bool is_fragment_shader = false);
 		bool convertToMetal();
 
 	public:
