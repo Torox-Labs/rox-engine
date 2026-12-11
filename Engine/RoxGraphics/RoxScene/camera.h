@@ -7,6 +7,7 @@
 #include "RoxMath/RoxVector.h"
 #include "RoxMath/RoxQuaternion.h"
 #include "RoxMath/RoxFrustum.h"
+#include "RoxMath/RoxRay.h"
 
 namespace RoxScene
 {
@@ -35,6 +36,7 @@ namespace RoxScene
 		const RoxMath::Vector3& get_pos() const { return m_pos; }
 		const RoxMath::Quaternion& get_rot() const { return m_rot; }
 		const RoxMath::Vector3 get_dir() const;
+		RoxMath::Ray screen_to_ray(float mouse_x, float mouse_y, float viewport_w, float viewport_h) const;
 
 	public:
 		camera(): m_recalc_view(true), m_recalc_frustum(true)

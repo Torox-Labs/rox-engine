@@ -512,6 +512,7 @@ namespace RoxRender
 		glBufferData(GL_ARRAY_BUFFER, count * stride, data, glUsage(usage));
 		v.count = count;
 		v.stride = stride;
+		v.usage = usage;
 		v.vertex_array_object = 0;
 		v.active_vao_ibuf = 0;
 		applied_state.vertex_buffer = -1;

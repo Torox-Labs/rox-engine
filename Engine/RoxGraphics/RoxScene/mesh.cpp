@@ -10,7 +10,10 @@
 #include "RoxRender/RoxRender.h"
 #include "RoxScene.h"
 #include "shader.h"
+#include <cfloat>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 
 #include "material.h"
 #include "mesh.h"
@@ -43,7 +46,11 @@ namespace RoxScene
             return false;
         }
 
+        res.collision_positions.clear();
+        res.collision_indices.clear();
         res.aabb = RoxMath::Aabb(c.aabb_min, c.aabb_max);
+
+        int pos_offset = -1;
         for (size_t i = 0; i < c.elements.size(); ++i)
         {
             const RoxFormats::nms_mesh_chunk::element& e = c.elements[i];
@@ -51,7 +58,15 @@ namespace RoxScene
                 const RoxRender::RoxVBO::VERTEX_ATRIB_TYPE type = RoxRender::RoxVBO::VERTEX_ATRIB_TYPE(e.data_type);
             switch (e.type)
             {
-            case RoxFormats::nms_mesh_chunk::pos: res.vbo.setVertices(e.offset, e.dimension, type); break;
+            case RoxFormats::nms_mesh_chunk::pos:
+                res.vbo.setVertices(e.offset, e.dimension, type);
+                if (pos_offset < 0 &&
+                    e.data_type == RoxFormats::nms_mesh_chunk::float32 &&
+                    e.dimension >= 3)
+                {
+                    pos_offset = static_cast<int>(e.offset);
+                }
+                break;
             case RoxFormats::nms_mesh_chunk::normal: res.vbo.setNormals(e.offset, type); break;
             case RoxFormats::nms_mesh_chunk::color: res.vbo.setColors(e.offset, e.dimension, type); break;
             default: res.vbo.setTexCoord(e.type - RoxFormats::nms_mesh_chunk::tc0, e.offset, e.dimension, type); break;
@@ -66,6 +81,59 @@ namespace RoxScene
         case 2: res.vbo.setIndexData(c.indices_data, RoxRender::RoxVBO::INDEX_2D, c.indices_count); break;
         case 4: res.vbo.setIndexData(c.indices_data, RoxRender::RoxVBO::INDEX_4D, c.indices_count); break;
         default: log() << "nms load warning: invalid index size\n"; return false;
+        }
+
+        if (pos_offset >= 0 && c.vertices_data && c.verts_count > 0 &&
+            c.vertex_stride >= static_cast<unsigned int>(pos_offset) + sizeof(float) * 3)
+        {
+            res.collision_positions.resize(c.verts_count);
+            const unsigned char* vert_base = static_cast<const unsigned char*>(c.vertices_data);
+            for (unsigned int v = 0; v < c.verts_count; ++v)
+            {
+                float p[3];
+                std::memcpy(p, vert_base + static_cast<size_t>(v) * c.vertex_stride + pos_offset, sizeof(p));
+                res.collision_positions[v] = RoxMath::Vector3(p[0], p[1], p[2]);
+            }
+        }
+
+        if (c.indices_data && c.indices_count > 0)
+        {
+            if (c.index_size == RoxFormats::nms_mesh_chunk::index2b)
+            {
+                res.collision_indices.resize(c.indices_count);
+                const unsigned char* idx_base = static_cast<const unsigned char*>(c.indices_data);
+                for (unsigned int k = 0; k < c.indices_count; ++k)
+                {
+                    uint16_t val = 0;
+                    std::memcpy(&val, idx_base + static_cast<size_t>(k) * sizeof(uint16_t), sizeof(uint16_t));
+                    res.collision_indices[k] = static_cast<unsigned int>(val);
+                }
+            }
+            else if (c.index_size == RoxFormats::nms_mesh_chunk::index4b)
+            {
+                res.collision_indices.resize(c.indices_count);
+                const unsigned char* idx_base = static_cast<const unsigned char*>(c.indices_data);
+                for (unsigned int k = 0; k < c.indices_count; ++k)
+                {
+                    uint32_t val = 0;
+                    std::memcpy(&val, idx_base + static_cast<size_t>(k) * sizeof(uint32_t), sizeof(uint32_t));
+                    res.collision_indices[k] = static_cast<unsigned int>(val);
+                }
+            }
+        }
+
+        if ((res.aabb.delta.x < 0.0f || res.aabb.delta.y < 0.0f || res.aabb.delta.z < 0.0f ||
+             res.aabb.delta.lengthSq() <= 1.0e-6f) &&
+            !res.collision_positions.empty())
+        {
+            RoxMath::Vector3 min_pt(FLT_MAX, FLT_MAX, FLT_MAX);
+            RoxMath::Vector3 max_pt(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+            for (size_t v = 0; v < res.collision_positions.size(); ++v)
+            {
+                min_pt = RoxMath::Vector3::min(min_pt, res.collision_positions[v]);
+                max_pt = RoxMath::Vector3::max(max_pt, res.collision_positions[v]);
+            }
+            res.aabb = RoxMath::Aabb(min_pt, max_pt);
         }
 
         for (size_t i = 0; i < c.lods.size(); ++i)
@@ -85,6 +153,48 @@ namespace RoxScene
                 to.count = from.count;
 
                 to.elem_type = RoxRender::RoxVBO::ELEMENT_TYPE(from.element_type);
+
+                if ((to.aabb.delta.x < 0.0f || to.aabb.delta.y < 0.0f || to.aabb.delta.z < 0.0f ||
+                     to.aabb.delta.lengthSq() <= 1.0e-6f) &&
+                    !res.collision_positions.empty() && to.count > 0)
+                {
+                    RoxMath::Vector3 min_pt(FLT_MAX, FLT_MAX, FLT_MAX);
+                    RoxMath::Vector3 max_pt(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+                    bool any_valid = false;
+                    const size_t start_idx = static_cast<size_t>(to.offset);
+                    const size_t end_idx = start_idx + static_cast<size_t>(to.count);
+
+                    if (!res.collision_indices.empty())
+                    {
+                        const size_t limit = (end_idx <= res.collision_indices.size())
+                            ? end_idx
+                            : res.collision_indices.size();
+                        for (size_t k = start_idx; k < limit; ++k)
+                        {
+                            const unsigned int v_idx = res.collision_indices[k];
+                            if (v_idx >= res.collision_positions.size())
+                                continue;
+                            min_pt = RoxMath::Vector3::min(min_pt, res.collision_positions[v_idx]);
+                            max_pt = RoxMath::Vector3::max(max_pt, res.collision_positions[v_idx]);
+                            any_valid = true;
+                        }
+                    }
+                    else
+                    {
+                        const size_t limit = (end_idx <= res.collision_positions.size())
+                            ? end_idx
+                            : res.collision_positions.size();
+                        for (size_t k = start_idx; k < limit; ++k)
+                        {
+                            min_pt = RoxMath::Vector3::min(min_pt, res.collision_positions[k]);
+                            max_pt = RoxMath::Vector3::max(max_pt, res.collision_positions[k]);
+                            any_valid = true;
+                        }
+                    }
+
+                    if (any_valid)
+                        to.aabb = RoxMath::Aabb(min_pt, max_pt);
+                }
             }
 
             break; //ToDo: load all lods
@@ -264,11 +374,11 @@ namespace RoxScene
             m_shared->materials[i].internal().skeleton_changed(&m_skeleton);
 
         m_recalc_aabb = true;
-        m_has_aabb = m_shared->aabb.delta.lengthSq() > 0.0001f;
+        m_has_aabb = m_shared->aabb.delta.lengthSq() > 1.0e-6f;
 
         m_groups.resize(m_shared->groups.size());
         for (int i = 0; i < (int)m_groups.size(); ++i)
-            m_groups[i].has_aabb = m_shared->groups[i].aabb.delta.lengthSq() > 0.0001f;
+            m_groups[i].has_aabb = m_shared->groups[i].aabb.delta.lengthSq() > 1.0e-6f;
 
         return true;
     }
@@ -301,6 +411,8 @@ namespace RoxScene
         m_internal.m_anims.clear();
         m_internal.m_skeleton = RoxRender::RoxSkeleton();
         m_internal.m_aabb = RoxMath::Aabb();
+        m_internal.m_has_aabb = false;
+        m_internal.m_recalc_aabb = true;
         m_internal.m_groups.clear();
     }
 
@@ -862,6 +974,168 @@ namespace RoxScene
     {
         internal().update_aabb_transform();
         return internal().m_aabb;
+    }
+
+    const RoxMath::Aabb& mesh::get_local_aabb() const
+    {
+        if (!internal().m_shared.isValid())
+            return RoxMemory::invalidObject<RoxMath::Aabb>();
+
+        return internal().m_shared->aabb;
+    }
+
+    bool mesh::raycast(const RoxMath::Ray& ray, raycast_hit& out_hit, bool precise_triangles, float max_dist) const
+    {
+        out_hit = raycast_hit();
+
+        if (!internal().m_shared.isValid() || max_dist < 0.0f)
+            return false;
+
+        const shared_mesh& sm = *internal().m_shared.operator->();
+
+        float aabb_t = 0.0f;
+        if (internal().m_has_aabb)
+        {
+            if (!ray.testIntersect(get_aabb(), aabb_t, max_dist))
+                return false;
+        }
+
+        if (!precise_triangles || sm.collision_positions.empty())
+        {
+            if (!internal().m_has_aabb)
+                return false;
+
+            out_hit.distance = aabb_t;
+            out_hit.point = ray.pointAt(aabb_t);
+            out_hit.normal = -ray.dir;
+            out_hit.group_idx = -1;
+            return true;
+        }
+
+        const transform& tr = internal().get_transform();
+        const RoxMath::Vector3& scale = tr.get_scale();
+        if (fabsf(scale.x) < 1.0e-6f || fabsf(scale.y) < 1.0e-6f || fabsf(scale.z) < 1.0e-6f)
+            return false;
+
+        const RoxMath::Vector3 inv_scale(1.0f / scale.x, 1.0f / scale.y, 1.0f / scale.z);
+        const RoxMath::Vector3 local_origin = tr.get_rot().rotateInv(ray.origin - tr.get_pos()) * inv_scale;
+        const RoxMath::Vector3 local_dir_unnorm = tr.get_rot().rotateInv(ray.dir) * inv_scale;
+        const float local_dir_len = local_dir_unnorm.length();
+        if (local_dir_len < 1.0e-6f)
+            return false;
+
+        const RoxMath::Ray local_ray(local_origin, local_dir_unnorm);
+        float best_local_t = (max_dist < FLT_MAX * 0.5f) ? (max_dist * local_dir_len) : FLT_MAX;
+        bool found = false;
+        RoxMath::Vector3 best_local_normal;
+        int best_group = -1;
+
+        const bool has_indices = !sm.collision_indices.empty();
+        const size_t pos_count = sm.collision_positions.size();
+        const size_t ind_count = sm.collision_indices.size();
+
+        auto test_tri = [&](size_t idx0, size_t idx1, size_t idx2, int g_idx)
+        {
+            unsigned int v0_idx = static_cast<unsigned int>(idx0);
+            unsigned int v1_idx = static_cast<unsigned int>(idx1);
+            unsigned int v2_idx = static_cast<unsigned int>(idx2);
+            if (has_indices)
+            {
+                if (idx0 >= ind_count || idx1 >= ind_count || idx2 >= ind_count)
+                    return;
+                v0_idx = sm.collision_indices[idx0];
+                v1_idx = sm.collision_indices[idx1];
+                v2_idx = sm.collision_indices[idx2];
+            }
+            if (v0_idx >= pos_count || v1_idx >= pos_count || v2_idx >= pos_count)
+                return;
+
+            float tri_t = 0.0f;
+            RoxMath::Vector3 tri_normal;
+            if (local_ray.testIntersectTriangle(
+                    sm.collision_positions[v0_idx],
+                    sm.collision_positions[v1_idx],
+                    sm.collision_positions[v2_idx],
+                    tri_t, &tri_normal, false, best_local_t))
+            {
+                if (!found || tri_t < best_local_t)
+                {
+                    found = true;
+                    best_local_t = tri_t;
+                    best_local_normal = tri_normal;
+                    best_group = g_idx;
+                }
+            }
+        };
+
+        if (!sm.groups.empty())
+        {
+            const size_t elem_limit = has_indices ? ind_count : pos_count;
+            for (size_t g_idx = 0; g_idx < sm.groups.size(); ++g_idx)
+            {
+                const shared_mesh::group& g = sm.groups[g_idx];
+                if (g.count < 3)
+                    continue;
+
+                if (g.aabb.delta.lengthSq() > 1.0e-6f)
+                {
+                    float group_t = 0.0f;
+                    if (!local_ray.testIntersect(g.aabb, group_t, best_local_t))
+                        continue;
+                }
+
+                const size_t start = static_cast<size_t>(g.offset);
+                const size_t end = start + static_cast<size_t>(g.count);
+                const size_t clamped_end = (end <= elem_limit) ? end : elem_limit;
+                if (start + 3 > clamped_end)
+                    continue;
+
+                if (g.elem_type == RoxRender::RoxVBO::TRIANGLES)
+                {
+                    for (size_t k = start; k + 2 < clamped_end; k += 3)
+                        test_tri(k, k + 1, k + 2, static_cast<int>(g_idx));
+                }
+                else if (g.elem_type == RoxRender::RoxVBO::TRIANGLE_STRIP)
+                {
+                    for (size_t k = start; k + 2 < clamped_end; ++k)
+                    {
+                        if (((k - start) & 1) == 0)
+                            test_tri(k, k + 1, k + 2, static_cast<int>(g_idx));
+                        else
+                            test_tri(k + 1, k, k + 2, static_cast<int>(g_idx));
+                    }
+                }
+            }
+        }
+        else
+        {
+            const size_t elem_limit = has_indices ? ind_count : pos_count;
+            for (size_t k = 0; k + 2 < elem_limit; k += 3)
+                test_tri(k, k + 1, k + 2, 0);
+        }
+
+        if (!found)
+            return false;
+
+        const float world_t = best_local_t / local_dir_len;
+        if (world_t > max_dist)
+            return false;
+
+        out_hit.distance = world_t;
+        out_hit.point = ray.pointAt(world_t);
+
+        RoxMath::Vector3 wn = tr.get_rot().rotate(best_local_normal * inv_scale);
+        if (wn.lengthSq() > 1.0e-12f)
+            wn.normalize();
+        else
+            wn = -ray.dir;
+
+        if (wn.dot(ray.dir) > 0.0f)
+            wn = -wn;
+
+        out_hit.normal = wn;
+        out_hit.group_idx = best_group;
+        return true;
     }
 
     void mesh::set_rot(RoxMath::AngleDeg yaw, RoxMath::AngleDeg pitch, RoxMath::AngleDeg roll)

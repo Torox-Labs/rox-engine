@@ -58,6 +58,8 @@ public:
 public:
     void update(int dt);
     void draw(const char *pass=material::default_pass,const tags &t=0) const;
+    bool raycast(const RoxMath::Ray &ray,int &out_mesh_idx,raycast_hit &out_hit,
+                 bool precise_triangles=true,float max_dist=FLT_MAX) const;
 
 public:
     location(): m_need_apply(false) {}
