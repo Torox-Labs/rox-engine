@@ -13,6 +13,7 @@
 
 #include "RoxLogger.h"
 #include "RoxStdoutLog.h"
+#include "RoxSystem/RoxPlatform.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -20,16 +21,23 @@
 namespace RoxLogger
 {
 
-    namespace { RoxLoggerBase* current_log = new RoxStdoutLog(); }
+    namespace
+    {
+        RoxLoggerBase*& getCurrentLogger()
+        {
+            static RoxLoggerBase* current_log = new RoxStdoutLog();
+            return current_log;
+        }
+    }
 
     RoxLoggerBase& noLogger()
     {
         static RoxLoggerBase* l = new RoxLoggerBase();
-        return*l;
+        return *l;
     }
 
-    void setLogger(RoxLoggerBase* l) { current_log = current_log ? l : &noLogger(); }
-    RoxLoggerBase& log() { return*current_log; };
+    void setLogger(RoxLoggerBase* l) { getCurrentLogger() = l ? l : &noLogger(); }
+    RoxLoggerBase& log() { return *getCurrentLogger(); }
 
     RoxLoggerBase& log(const char* fmt, ...)
     {
@@ -41,9 +49,9 @@ namespace RoxLogger
         va_copy(args_copy, args);
 
         int len = 0;
-#ifdef _WIN32
+#ifdef ROX_PLATFORM_WINDOWS
         len = _vscprintf(fmt, args_copy) + 1;
-#elif defined(__linux__)
+#else
         len = vsnprintf(nullptr, 0, fmt, args_copy) + 1;
 #endif
         va_end(args_copy);
@@ -51,12 +59,14 @@ namespace RoxLogger
         // Allocate and format string
         std::string buf(len, '\0');
         vsnprintf(&buf[0], len, fmt, args);
-        buf.resize(len); // Remove null terminator if it was added
+        if (len > 0)
+            buf.resize(len - 1); // Remove null terminator
 
         va_end(args);
 
-        *current_log << buf;
-        return *current_log;
+        RoxLoggerBase& logger = log();
+        logger << buf;
+        return logger;
     }
 
 }

@@ -17,6 +17,15 @@ target_include_directories(RoxApp
 # ====== Link Interface Libraries ======
 target_link_libraries(RoxApp PRIVATE GLAD)
 
+# ====== Linux (X11 + GLX) ======
+# Only Xlib is needed at build time. OpenGL/GLX is loaded at runtime from
+# libGL.so.1 with dlopen(), so no OpenGL development package is required.
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    find_package(X11 REQUIRED)
+    target_include_directories(RoxApp PRIVATE ${X11_INCLUDE_DIR})
+    target_link_libraries(RoxApp PUBLIC ${X11_LIBRARIES} ${CMAKE_DL_LIBS})
+endif()
+
 # ====== Set Output Directories ======
 set_target_properties(RoxApp PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/$<CONFIG>

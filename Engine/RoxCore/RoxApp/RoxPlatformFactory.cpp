@@ -8,25 +8,32 @@
 // For full licensing terms, please refer to the LICENSE file in the root directory of this project.
 
 #include "RoxPlatformFactory.h"
+#include "RoxSystem/RoxPlatform.h"
 
-#ifdef _WIN32
+#ifdef ROX_PLATFORM_WINDOWS
 #include "RoxWindowsAdapter.h"
 #endif
 
-#ifdef __ANDROID__
+#ifdef ROX_PLATFORM_ANDROID
 #include "RoxAndroidAdapter.h"
+#endif
+
+#ifdef ROX_PLATFORM_LINUX
+#include "RoxLinuxAdapter.h"
 #endif
 
 namespace RoxApp
 {
 	IRoxPlatformAdapter* createPlatformAdapter()
 	{
-#ifdef _WIN32
-	return new RoxWindowsAdapter();
-#elif defined(__ANDROID__)
-    return new RoxAndroidAdapter();
+#ifdef ROX_PLATFORM_WINDOWS
+		return new RoxWindowsAdapter();
+#elif defined(ROX_PLATFORM_ANDROID)
+		return new RoxAndroidAdapter();
+#elif defined(ROX_PLATFORM_LINUX)
+		return new RoxLinuxAdapter();
 #else
-    return nullptr;
+		return nullptr;
 #endif
 	}
 }
