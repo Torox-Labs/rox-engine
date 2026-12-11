@@ -253,7 +253,7 @@ namespace RoxResources
 				if (it == m_res_map.end() || !it->second)
 					return false;
 
-				m_base->reloadResource(it->second->res);
+				m_base->releaseResource(it->second->res);
 				return m_base->fillResource(it->first.c_str(), it->second->res);
 			}
 
@@ -438,12 +438,12 @@ namespace RoxResources
 		RoxSharedResources() { m_creator = new RoxSharedResourcesCreator(this); }
 
 	public:
-		//void free_all() { m_creator->free_all(); }
-		void freeUnused() { m_creator->free_unused(); }
+		//void freeAll() { m_creator->freeAll(); }
+		void freeUnused() { m_creator->freeUnused(); }
 		void forceLowercase(bool force) { m_creator->m_force_lowercase = force; }
 		void shouldUnloadUnused(bool unload) { m_creator->shouldUnloadUnused(unload); }
-		bool reloadResource(const char* name) { return m_creator->reload_resource(name); }
-		int reloadResources() { return m_creator->reload_resources(); }
+		bool reloadResource(const char* name) { return m_creator->reloadResource(name); }
+		int reloadResources() { return m_creator->reloadResources(); }
 
 	public:
 		RoxSharedResourceRef getFirstResource()
