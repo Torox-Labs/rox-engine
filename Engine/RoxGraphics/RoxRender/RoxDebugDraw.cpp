@@ -151,6 +151,7 @@ void RoxDebugDraw::release()
 {
     m_vbo.release();
     m_shader.release();
+    m_initialised=false;
 }
 
 }

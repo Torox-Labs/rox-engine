@@ -224,4 +224,38 @@ void location::set_material_param(int idx,const material::param &p)
     m_material_params[idx].second.set(p);
 }
 
+bool location::raycast(const RoxMath::Ray &ray,int &out_mesh_idx,raycast_hit &out_hit,
+                       bool precise_triangles,float max_dist) const
+{
+    out_mesh_idx=-1;
+    out_hit=raycast_hit();
+
+    if(max_dist<0.0f)
+        return false;
+
+    float best_dist=max_dist;
+    bool hit_any=false;
+
+    for(int i=0;i<m_meshes.getCount();++i)
+    {
+        const location_mesh &lm=m_meshes.get(i);
+        if(!lm.visible)
+            continue;
+
+        raycast_hit candidate;
+        if(lm.m.raycast(ray,candidate,precise_triangles,best_dist))
+        {
+            if(!hit_any || candidate.distance<best_dist)
+            {
+                hit_any=true;
+                best_dist=candidate.distance;
+                out_mesh_idx=i;
+                out_hit=candidate;
+            }
+        }
+    }
+
+    return hit_any;
+}
+
 }

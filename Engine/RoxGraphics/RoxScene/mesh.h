@@ -9,10 +9,22 @@
 #include "RoxRender/RoxVBO.h"
 #include "RoxRender/RoxSkeleton.h"
 #include "RoxMath/RoxAabb.h"
+#include "RoxMath/RoxRay.h"
 #include "transform.h"
+#include <cfloat>
 
 namespace RoxScene
 {
+
+    struct raycast_hit
+    {
+        float distance;
+        RoxMath::Vector3 point;
+        RoxMath::Vector3 normal;
+        int group_idx;
+
+        raycast_hit() : distance(0.0f), group_idx(-1) {}
+    };
 
     struct shared_mesh
     {
@@ -42,6 +54,8 @@ namespace RoxScene
         std::vector<group> groups;
         std::vector<material> materials;
         RoxRender::RoxSkeleton skeleton;
+        std::vector<RoxMath::Vector3> collision_positions;
+        std::vector<unsigned int> collision_indices;
 
         struct misc_info
         {
@@ -58,6 +72,8 @@ namespace RoxScene
             groups.clear();
             materials.clear();
             skeleton = RoxRender::RoxSkeleton();
+            collision_positions.clear();
+            collision_indices.clear();
 
             if (add_data)
             {
@@ -183,6 +199,10 @@ namespace RoxScene
         bool has_pass(const char* pass_name) const;
 
         const RoxMath::Aabb& get_aabb() const;
+        bool has_aabb() const { return internal().m_has_aabb; }
+        const RoxMath::Aabb& get_local_aabb() const;
+        bool raycast(const RoxMath::Ray& ray, raycast_hit& out_hit,
+                     bool precise_triangles = true, float max_dist = FLT_MAX) const;
 
         // transform
         const RoxMath::Vector3& get_pos() const { return internal().m_transform.get_pos(); }
