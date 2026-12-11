@@ -73,6 +73,7 @@ namespace RoxApp
 	void RoxApp::setMousePos(int x,
 	                         int y)
 	{
+		platform_adapter->setMousePos(x, y);
 	}
 
 	void RoxApp::finish()

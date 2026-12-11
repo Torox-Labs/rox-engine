@@ -17,12 +17,13 @@
 // See the LICENSE file in the root directory for the full Rox-engine license terms.
 
 #include "RoxSystem.h"
+#include "RoxPlatform.h"
 
 #include <iomanip>
 #include <iostream>
 
-#if defined __APPLE__
-#elif defined _WIN32
+#ifdef ROX_PLATFORM_APPLE
+#elif defined(ROX_PLATFORM_WINDOWS)
     #include <windows.h>
     #include <cstring>
 
@@ -36,11 +37,18 @@
 #endif
 
 
-#ifndef _WIN32
+#ifndef ROX_PLATFORM_WINDOWS
     #include <stdlib.h>
     #include <unistd.h>
     #include <sys/types.h>
     #include <pwd.h>
+    #include <ctime>
+#endif
+
+#ifdef ROX_PLATFORM_LINUX
+    #include <cstdio>
+    #include <cstring>
+    #include <sys/stat.h>
 #endif
 
 namespace
@@ -69,8 +77,8 @@ const char *getAppPath()
     static bool has_path=false;
     if(!has_path)
     {
-#ifdef __APPLE__
-#elif defined _WIN32
+#ifdef ROX_PLATFORM_APPLE
+#elif defined(ROX_PLATFORM_WINDOWS)
 
         GetModuleFileNameA(0,
                            path,
@@ -87,7 +95,21 @@ const char *getAppPath()
                 path[i]='/';
         }
 
-#elif EMSCRIPTEN
+#elif defined(ROX_PLATFORM_EMSCRIPTEN)
+#elif defined(ROX_PLATFORM_LINUX)
+
+        // Directory of the running executable, with a trailing slash
+        const ssize_t len=readlink("/proc/self/exe", path, max_path-1);
+        if(len>0)
+        {
+            path[len]=0;
+            char *last_slash=strrchr(path, '/');
+            if(last_slash)
+                *(last_slash+1)=0;
+        }
+        else
+            path[0]=0;
+
 #else
 #endif
         has_path=true;
@@ -103,7 +125,7 @@ const char *getUserPath()
     static bool has_path=false;
     if(!has_path)
     {
-#ifdef _WIN32
+#ifdef ROX_PLATFORM_WINDOWS
 
         const char *p=getenv("APPDATA");
         if(!p)
@@ -121,6 +143,29 @@ const char *getUserPath()
         }
 
 #elif TARGET_OS_IPHONE || TARGET_IPHONE_SIMULATOR
+#elif defined(ROX_PLATFORM_LINUX)
+
+        // XDG Base Directory spec: $XDG_DATA_HOME, otherwise ~/.local/share
+        const char *xdg=getenv("XDG_DATA_HOME");
+        if(xdg && xdg[0])
+        {
+            snprintf(path, max_path, "%s/", xdg);
+        }
+        else
+        {
+            const char *home=getenv("HOME");
+            if(!home || !home[0])
+            {
+                const passwd *pw=getpwuid(getuid());
+                home=pw ? pw->pw_dir : 0;
+            }
+
+            if(!home)
+                return 0;
+
+            snprintf(path, max_path, "%s/.local/share/", home);
+        }
+
 #endif
         has_path=true;
     }
@@ -128,7 +173,7 @@ const char *getUserPath()
     return path;
 }
 
-#ifdef _WIN32
+#ifdef ROX_PLATFORM_WINDOWS
 
 #pragma comment( lib, "winmm.lib")   
 
@@ -138,6 +183,17 @@ unsigned long getTime()
 }
 
 #else
+
+// Milliseconds from a monotonic clock (same unit as timeGetTime() on Windows).
+// CLOCK_MONOTONIC is not affected by system clock changes, so frame deltas never go negative.
+unsigned long getTime()
+{
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<unsigned long>(ts.tv_sec) * 1000UL +
+           static_cast<unsigned long>(ts.tv_nsec / 1000000L);
+}
+
 #endif
 
 }
