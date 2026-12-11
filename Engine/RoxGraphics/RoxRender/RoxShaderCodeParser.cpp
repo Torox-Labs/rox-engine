@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
+#include <cctype>
 #include <algorithm>
 
 namespace RoxRender
@@ -658,7 +659,7 @@ namespace RoxRender
 		return true;
 	}
 
-	bool RoxShaderCodeParser::convertToGlsl3()
+	bool RoxShaderCodeParser::convertToGlsl3(bool is_fragment_shader)
 	{
 		m_uniforms.clear();
 		m_attributes.clear();
@@ -698,16 +699,19 @@ namespace RoxRender
 		replaceVariable("textureCube", "texture");
 
 		std::string ps_out_var = "";
-		bool is_fragment = false;
+		bool has_legacy_frag_color = false;
 
-		isFragment("gl_FragColor", ps_out_var, is_fragment);
+		isFragment("gl_FragColor", ps_out_var, has_legacy_frag_color);
 
-		if (!is_fragment)
-			isFragment("rox_FragColor", ps_out_var, is_fragment);
+		if (!has_legacy_frag_color)
+			isFragment("rox_FragColor", ps_out_var, has_legacy_frag_color);
+
+		const bool is_fragment = is_fragment_shader || has_legacy_frag_color;
 
 		if (is_fragment)
 		{
-			prefix.append("layout(location=0) out vec4 " + ps_out_var + ";\n");
+			if (has_legacy_frag_color)
+				prefix.append("layout(location=0) out vec4 " + ps_out_var + ";\n");
 			replaceVariable("varying", "in");
 		}
 		else
@@ -727,7 +731,7 @@ namespace RoxRender
 			return;
 		}
 
-		ps_out_var = m_replace_str + std::string(ps_out + (std::strcmp("gl_FragColor", ps_out) == 1 ? 3 : 4));
+		ps_out_var = m_replace_str + std::string(ps_out + (std::strcmp("gl_FragColor", ps_out) == 0 ? 3 : 4));
 		if (ps_out_var.empty()) {
 			is_fragment = false;
 			return;
@@ -1017,7 +1021,7 @@ namespace RoxRender
 
 		const char *tex_coord_attr_names[] = {"gl_MultiTexCoord", "rox_MultiTexCoord"};
 
-		for (size_t i = 0; i < sizeof(tex_coord_attr_names) / sizeof(tex_coord_attr_names[i]); i++)
+		for (size_t i = 0; i < sizeof(tex_coord_attr_names) / sizeof(tex_coord_attr_names[0]); i++)
 		{
 			int replace_size = i < 1 ? 3 : 4;
 			const std::string info = std::string(info_replace_str) + std::string(tex_coord_attr_names[i] + replace_size);
@@ -1025,20 +1029,28 @@ namespace RoxRender
 
 			while ((start_pos = m_code.find(tex_coord_attr_names[i], start_pos)) != std::string::npos)
 			{
-
 				const size_t replace_start = start_pos;
 				start_pos += strlen(tex_coord_attr_names[i]);
-				const int idx = atoi(&m_code[start_pos]);
+
+				size_t digits_end = start_pos;
+				while (digits_end < m_code.size() && isdigit((unsigned char)m_code[digits_end]))
+					++digits_end;
+
+				const std::string digits = m_code.substr(start_pos, digits_end - start_pos);
+				const int idx = digits.empty() ? 0 : atoi(digits.c_str());
+				const std::string attr_name = info + digits;
+				start_pos = digits_end;
 
 				if (code_replace_str)
 				{
-					if (i > 0 && m_code.substr(replace_start - 1, strlen("_rox_")) == "_rox_")
+					if (i > 0 && replace_start > 0 && m_code.substr(replace_start - 1, strlen("_rox_")) == "_rox_")
 						continue;
 
 					m_code.replace(replace_start, replace_size, code_replace_str);
+					start_pos = start_pos + strlen(code_replace_str) - replace_size;
 				}
 
-				pushUniqueToVector(m_attributes, Variable(TYPE_VECTOR4, info.c_str(), idx));
+				pushUniqueToVector(m_attributes, Variable(TYPE_VECTOR4, attr_name.c_str(), idx));
 			}
 		}
 

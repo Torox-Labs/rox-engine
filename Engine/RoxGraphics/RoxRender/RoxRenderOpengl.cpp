@@ -97,7 +97,7 @@ namespace RoxRender
 				}
 
 				if (program)
-					glDeleteShader(program);
+					glDeleteProgram(program);
 
 				*this = ShaderObj();
 			}
@@ -210,7 +210,7 @@ namespace RoxRender
 					fragment_vars.push_back(parser.getOut(i).name);
 			}
 
-			if (!parser.convertToGlsl3())
+			if (!parser.convertToGlsl3(type == RoxShader::PIXEL))
 			{
 				log() << "Unable to add shader program: cannot convert shader code to glsl3\n";
 				log() << parser.getError() << "\n";
@@ -336,9 +336,9 @@ namespace RoxRender
 
 		if (shdr.mat_mvp > 0)
 			shdr.mat_mvp = glGetUniformLocation(shdr.program, "_rox_ModelViewProjectionMatrix");
-		else if (shdr.mat_mv > 0)
+		if (shdr.mat_mv > 0)
 			shdr.mat_mv = glGetUniformLocation(shdr.program, "_rox_ModelViewMatrix");
-		else if (shdr.mat_p > 0)
+		if (shdr.mat_p > 0)
 			shdr.mat_p = glGetUniformLocation(shdr.program, "_rox_ProjectionMatrix");
 
 		for (int i = 0; i < (int)shdr.uniforms.size(); ++i)
@@ -1461,7 +1461,7 @@ namespace RoxRender
 			RoxShaderCodeParser parser(i == 0 ? vertex_code : fragment_code);
 			RoxShader::PROGRAM_TYPE type = i == 0 ? RoxShader::VERTEX : RoxShader::PIXEL;
 
-			if (!parser.convertToGlsl3())
+			if (!parser.convertToGlsl3(type == RoxShader::PIXEL))
 			{
 				log() << "Unable to add shader program: cannot convert shader code to glsl3\n";
 				log() << parser.getError() << "\n";
@@ -1499,62 +1499,62 @@ namespace RoxRender
 				}
 
 				// Check if the Unifom is already in the list
-				int idx = -1;
+				int u_idx = -1;
 				for (int k = 0; k < (int)shdr.uniforms.size(); ++k)
 					if (shdr.uniforms[k].name == from.name)
 					{
-						idx = k;
+						u_idx = k;
 						break;
 					}
 
-				if (idx < 0) shdr.uniforms.push_back(to);
+				if (u_idx < 0) shdr.uniforms.push_back(to);
 			}
-			
-			setShader(idx);
-
-			// Bind Shader Sampler Uniforms
-			for (size_t i = 0, layer = 0; i < shdr.uniforms.size(); ++i) {
-				const ShaderObj::uniform& u = shdr.uniforms[i];
-				if (u.type != RoxShader::UNIFORM_SAMPLER2D || u.type != RoxShader::UNIFORM_SAMPLER_CUBE)
-					continue;
-
-				int handler = glGetUniformLocation(shdr.program, u.name.c_str());
-				if (handler >= 0)
-					glUniform1i(handler, (int)layer);
-				else
-					log() << "ERROR: Unable to set shader sampler \'" << u.name.c_str() << "\': probably not found\n";
-				
-				layer++;
-			}
-
-			if (shdr.mat_mvp > 0)
-				shdr.mat_mvp = glGetUniformLocation(shdr.program, "_rox_ModelViewProjectionMatrix");
-			else if (shdr.mat_mv > 0)
-				shdr.mat_mv = glGetUniformLocation(shdr.program, "_rox_ModelViewMatrix");
-			else if (shdr.mat_p > 0)
-				shdr.mat_p = glGetUniformLocation(shdr.program, "_rox_ProjectionMatrix");
-
-			for (int i = 0; i < (int)shdr.uniforms.size(); i++)
-				shdr.uniforms[i].handler = glGetUniformLocation(shdr.program, shdr.uniforms[i].name.c_str());
-
-			// Cache Uniforms 
-			// "Holds the last value we sent to the shader for each non-sampler uniform"
-			int cache_size = 0;
-			for (int i = 0; i < (int)shdr.uniforms.size(); i++)
-			{
-				ShaderObj::uniform& u = shdr.uniforms[i];
-				if (u.type == RoxShader::UNIFORM_SAMPLER2D || u.type == RoxShader::UNIFORM_SAMPLER_CUBE)
-					continue;
-				u.cache_idx = cache_size;
-				cache_size += u.array_size * (u.type == RoxShader::UNIFORM_MAT4 ? 16 : 4);
-
-				if (u.handler < 0)
-					u.type = RoxShader::UNIFORM_NOT_FOUND;
-			}
-			shdr.uniform_cache.resize(cache_size);
-
-			setShader(-1);
 		}
+
+		setShader(idx);
+
+		// Bind Shader Sampler Uniforms
+		for (size_t i = 0, layer = 0; i < shdr.uniforms.size(); ++i) {
+			const ShaderObj::uniform& u = shdr.uniforms[i];
+			if (u.type != RoxShader::UNIFORM_SAMPLER2D && u.type != RoxShader::UNIFORM_SAMPLER_CUBE)
+				continue;
+
+			int handler = glGetUniformLocation(shdr.program, u.name.c_str());
+			if (handler >= 0)
+				glUniform1i(handler, (int)layer);
+			else
+				log() << "ERROR: Unable to set shader sampler \'" << u.name.c_str() << "\': probably not found\n";
+			
+			layer++;
+		}
+
+		if (shdr.mat_mvp > 0)
+			shdr.mat_mvp = glGetUniformLocation(shdr.program, "_rox_ModelViewProjectionMatrix");
+		if (shdr.mat_mv > 0)
+			shdr.mat_mv = glGetUniformLocation(shdr.program, "_rox_ModelViewMatrix");
+		if (shdr.mat_p > 0)
+			shdr.mat_p = glGetUniformLocation(shdr.program, "_rox_ProjectionMatrix");
+
+		for (int i = 0; i < (int)shdr.uniforms.size(); i++)
+			shdr.uniforms[i].handler = glGetUniformLocation(shdr.program, shdr.uniforms[i].name.c_str());
+
+		// Cache Uniforms 
+		// "Holds the last value we sent to the shader for each non-sampler uniform"
+		int cache_size = 0;
+		for (int i = 0; i < (int)shdr.uniforms.size(); i++)
+		{
+			ShaderObj::uniform& u = shdr.uniforms[i];
+			if (u.type == RoxShader::UNIFORM_SAMPLER2D || u.type == RoxShader::UNIFORM_SAMPLER_CUBE)
+				continue;
+			u.cache_idx = cache_size;
+			cache_size += u.array_size * (u.type == RoxShader::UNIFORM_MAT4 ? 16 : 4);
+
+			if (u.handler < 0)
+				u.type = RoxShader::UNIFORM_NOT_FOUND;
+		}
+		shdr.uniform_cache.resize(cache_size);
+
+		setShader(-1);
 
 		return idx;
 	}
