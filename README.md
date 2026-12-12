@@ -1,6 +1,6 @@
 # Rox-Engine
 
-[![License](https://img.shields.io/badge/license-Torox%20Dual%20License-blue.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-Torox%20License-blue.svg)](LICENSE.md)
 [![Status](https://img.shields.io/badge/status-alpha-orange.svg)](#project-status)
 [![Contributors](https://img.shields.io/github/contributors/Torox-Labs/rox-engine.svg)](https://github.com/Torox-Labs/rox-engine/graphs/contributors)
 [![Stars](https://img.shields.io/github/stars/Torox-Labs/rox-engine.svg?style=social&label=Star)](https://github.com/Torox-Labs/rox-engine)
