@@ -11,32 +11,22 @@
 Our goal is to provide a clean, decoupled C++ engine where scenes, meshes, and asset templates can be content-addressed via Arweave (`ar://<txId>`), physics and ledger integrations remain swappable behind strict interfaces, and authoring tools keep core editor logic cleanly separated from UI.
 
 > [!NOTE]
-> **Rox-Engine is in active Alpha development.** Today the repository contains the core C++17 runtime foundation (`RoxCore` and `RoxGraphics`): Win32 and Linux X11/GLX platform adapters, input, logging, math (including 3D ray picking), memory utilities, a composite virtual resource provider, and an OpenGL renderer and scene layer. The world framework (`RoxWorld`), swappable physics (`RoxPhysics`), permaweb/ledger services (`RoxNet`, `RoxChain`), and sandbox editor (`RoxEditorCore` / `RoxEditorUI`) are currently being designed and built. See [Project Status](#project-status) for details.
-
-Related repositories in the Torox-Labs organization:
-
-- [Rox-Engine](https://github.com/Torox-Labs/rox-engine) (this repository)
-- [Torox-Math](https://github.com/Torox-Labs/torox-math)
-- [Torox-SDK](https://github.com/Torox-Labs/torox-sdk)
-- [Orox-Token](https://github.com/Torox-Labs/orox-token)
-- [Sample App Repository (`p2p-game-sample`)](https://github.com/Torox-Labs/p2p-game-sample) — current CMake rendering and ray-picking test project
+> **Rox-Engine is in active Alpha development.** The world framework (`RoxWorld`), swappable physics (`RoxPhysics`), permaweb/ledger services (`RoxNet`, `RoxChain`), and sandbox editor (`RoxEditorCore` / `RoxEditorUI`) are currently being designed and built. See [Project Status](#project-status) for details.
 
 ## Table of Contents
 
 - [Project Status](#project-status)
-- [Current Focus & Goal](#current-focus--goal)
 - [Architecture Overview](#architecture-overview)
   - [Layered Module Architecture](#layered-module-architecture)
   - [Architectural Principles](#architectural-principles)
   - [Permaweb Content & Async Ownership Flow](#permaweb-content--async-ownership-flow)
-  - [Planned Subsystems](#planned-subsystems)
-- [Sandbox Editor](#sandbox-editor)
-- [Repository Layout](#repository-layout)
 - [Getting Started](#getting-started)
   - [Prerequisites](#prerequisites)
   - [Build](#build)
   - [Basic Usage](#basic-usage)
   - [Troubleshooting](#troubleshooting)
+- [Sandbox Editor](#sandbox-editor)
+- [Repository Layout](#repository-layout)
 - [Roadmap](#roadmap)
 - [Long-Term Research](#long-term-research)
 - [Glossary](#glossary)
@@ -47,29 +37,21 @@ Related repositories in the Torox-Labs organization:
 
 ## Project Status
 
-| Area | Status | Notes |
-| --- | --- | --- |
-| Core (`Engine/RoxCore`) | Working / Active | App lifecycle (`RoxApp`), input, logging, math (`RoxRay`, `RoxAabb`, `RoxQuaternion`, `RoxFrustum`), memory utilities, asset formats, and composite VFS (`RoxCompositeResourcesProvider`, `RoxFileResourcesProvider`, `RoxMemoryResourcesProvider`). |
-| Graphics (`Engine/RoxGraphics`) | Working / Active | `IRoxRenderAPI` + OpenGL backend (bundled `glad`), `RoxFBO`, `RoxDebugDraw`, and `RoxScene` (meshes, skeletal animation, AABBs, triangle raycasting, materials, cameras, particles, post-processing). |
-| Windows desktop (Win32) | Working | Native Win32 platform adapter (`RoxWindowsAdapter`). Verified in GitHub Actions CI (Debug & Release). |
-| Linux desktop (X11 / GLX) | Working | Native X11/GLX platform adapter (`RoxLinuxAdapter`). Verified in GitHub Actions CI on Ubuntu 24.04 (Debug & Release). |
-| macOS / iOS / Android / WebAssembly | Deferred | Early CMake scaffolding exists; current focus is frozen on Windows and Linux Desktop (OpenGL 3.3). |
-| Gameplay framework (`RoxWorld`) | Planned | Component-based entity/archetype layer, fixed-timestep loop, JSON scene loader/serializer, and event bus. |
-| Physics (`RoxPhysics`) | Planned | Backend-agnostic `IRoxPhysicsWorld` interface with Jolt Physics and Null/headless backends. |
-| Permaweb & Ledger (`RoxNet`, `RoxChain`) | Planned | `IRoxContentStore` (`ArweaveResourcesProvider` + local cache) and async `IRoxLedger` (Mock, Arweave/AO, Solana, Ethereum L2). |
-| Sandbox Editor (`RoxEditorCore`, `RoxEditorUI`) | Concept / Planned | Pure C++17 editor core with a thin Dear ImGui + ImGuizmo presentation shell. |
-| P2P networking, anonymity networks, ZKPs | Long-Term Research | Outside current active scope; see [Long-Term Research](#long-term-research). |
+| Area | Status |
+| --- | --- | 
+| Core (`Engine/RoxCore`) | Working / Active | 
+| Graphics (`Engine/RoxGraphics`) | Working / Active | 
+| Windows desktop (Win32) | Working | 
+| Linux desktop (X11 / GLX) | Working | 
+| macOS / iOS / Android / WebAssembly | 
+| Gameplay framework (`RoxWorld`) | Planned | 
+| Physics (`RoxPhysics`) | Planned | 
+| Permaweb & Ledger (`RoxNet`, `RoxChain`) | Planned | 
+| Sandbox Editor (`RoxEditorCore`, `RoxEditorUI`) | Concept / Planned | 
+| P2P networking, anonymity networks, ZKPs | Long-Term Research 
 
----
-
-## Current Focus & Goal
-
-Rather than promising every Web3 primitive at once, active development is focused on a concrete, shippable engine architecture built around four pillars:
-
-1. **Solid Desktop Runtime:** Keep Windows (Win32) and Linux (X11/GLX) OpenGL 3.3 builds green in CI, add a fixed-timestep simulation loop, and introduce a glTF asset import path.
-2. **Composable World & Swappable Physics:** Build a lightweight component-based `RoxWorld` framework and a backend-agnostic `RoxPhysics` interface (`IRoxPhysicsWorld`) backed by **Jolt Physics** and a headless **Null** backend verified by shared conformance tests.
-3. **Permaweb-Native Content & Chain-Agnostic Ownership:** Chain an `ArweaveResourcesProvider` into the existing `RoxCompositeResourcesProvider` so scenes and asset templates resolve cleanly via `ar://<txId>` with local disk caching and `sha256` verification, while `IRoxLedger` handles non-blocking ownership claims across **Arweave/AO**, **Solana**, or **Ethereum L2** backends (with a local `MockLedger` for offline development).
-4. **Decoupled Sandbox Editor:** Separate pure C++17 editor state, undo/redo commands, ray-picked selection, and JSON scene serialization (`RoxEditorCore`) from a thin **Dear ImGui + ImGuizmo** viewport shell (`RoxEditorUI`).
+> [!NOTE]
+> P2P networking, anonymity networks, ZKPs are Outside of current active scope; see [Long-Term Research](#long-term-research).
 
 ---
 
@@ -141,7 +123,7 @@ flowchart TB
 ### Architectural Principles
 
 1. **Strict one-way dependencies:** `RoxCore` depends on nothing else in the engine. Game/runtime applications never link editor targets.
-2. **Backend isolation:** Third-party headers (Jolt Physics, HTTP/RPC libraries, Dear ImGui) are restricted strictly to backend or UI targets. Public engine interfaces expose only `RoxMath` types, plain structs, and opaque handles (`BodyHandle`, `CharacterHandle`).
+2. **Backend isolation:** Third-party headers (Jolt Physics, HTTP/RPC libraries, Dear ImGui) are restricted strictly to backend or UI targets. 
 3. **Composition over deep inheritance:** `RoxWorld` builds entities and prefabs from composable components rather than rigid C++ class hierarchies, communicating across systems via a lightweight event bus so simulation code never calls network or ledger code directly.
 4. **Offline-first operation:** Local disk caches, `sha256` manifest verification, local asset fallbacks, and a `MockLedger` ensure applications and tests run reliably without network or devnet availability.
 5. **No private keys in the native client:** Content reads use standard HTTPS against Arweave gateways. Ownership writes run asynchronously behind `IRoxLedger` (via a local mock or an external relayer/oracle service), keeping wallet key management out of the C++ client and avoiding frame hitches on chain finality.
@@ -182,62 +164,6 @@ sequenceDiagram
         Ledger-->>App: Async pollClaim() → OwnershipState::Owned
     end
 ```
-
-### Planned Subsystems
-
-#### Gameplay Framework (`RoxWorld`)
-- **Component-based world & prefabs:** Entities are identified by generational IDs (`EntityId`) with stable GUIDs for serialization and composed from plain data components (`Transform`, `MeshRenderer`, `PhysicsBody`, `Interactable`, and custom application components).
-- **Single source of truth for transforms:** `RoxWorld` owns authoritative entity transforms; `RoxPhysics` updates dynamic and character transforms on fixed timesteps, and the render pass syncs them to `RoxScene::RoxMesh`.
-- **Fixed-timestep loop & event bus:** Simulation steps run on a fixed-dt accumulator decoupled from variable frame rates, while systems communicate through an event bus to keep gameplay logic independent of networking and ledger adapters.
-
-#### Pluggable Physics (`RoxPhysics`)
-- **Minimal `IRoxPhysicsWorld` contract:** Exposes static/kinematic/dynamic bodies, capsule character movement, trigger volumes, raycast and sphere-overlap queries, main-thread-safe buffered contact events (`drainContactEvents`), and debug draw routed through `RoxDebugDraw`.
-- **Backends:** **Jolt Physics** (C++17, MIT, including `CharacterVirtual`) as the primary backend, alongside a lightweight **Null / Simple** backend for headless tests and verifying interface decoupling via a shared conformance suite.
-
-#### Permaweb Content & Ledger (`RoxNet` + `RoxChain`)
-- **Content store (`IRoxContentStore`):** Wraps HTTPS fetching behind an `ArweaveResourcesProvider` chained into the existing `RoxCompositeResourcesProvider` (`Disk Cache → Arweave Gateway → Local Fallback`). Supports JSON scene manifests with `sha256` verification of referenced assets. Uploading/publishing stays in external tooling (`tools/rox-publish`), keeping the runtime read-only for content.
-- **Ownership ledger (`IRoxLedger`):** Cleanly separates immutable **Asset Templates** (`templateTxId` stored on Arweave) from runtime **Owned Instances** (`ledgerTokenId`, `claimTxSignature`, and `OwnershipState`: `Unclaimed`, `PendingClaim`, `Owned`, `Failed`). Because `IRoxLedger` is an interface, backends for **Arweave/AO**, **Solana**, **Ethereum L2s**, or local **`MockLedger`** can be selected at startup without touching game or world code.
-
----
-
-## Sandbox Editor
-
-The planned **Rox Sandbox Editor** is split into two strictly decoupled layers:
-
-- **`RoxEditorCore` (pure C++17, zero UI headers):** Owns the active `EditorContext` / `WorldScene`, selection state and viewport ray-picking (reusing existing `RoxMath::RoxRay` and `RoxScene` raycasting), a Command-pattern undo/redo stack, play-in-editor state snapshot/restore, JSON scene serialization (shared with the runtime), and publishing hooks for Arweave manifests. Designed to run headless unit tests without a window or UI toolkit.
-- **`RoxEditorUI` (thin presentation shell):** Built on **Dear ImGui** (docking) and **ImGuizmo**, rendering the live 3D scene via `RoxFBO` inside an interactive viewport alongside Hierarchy, Inspector, Asset Browser, and Console panels.
-
-The image below is a **design preview** of the planned Sandbox Editor workspace:
-
-![Sandbox Editor Design Preview](docs/sandbox-ui.png)
-
----
-
-## Repository Layout
-
-```text
-rox-engine/
-├── CMakeLists.txt              # Top-level CMake build configuration (C++17)
-├── .github/workflows/ci.yml    # GitHub Actions CI (Ubuntu 24.04 & Windows, Debug / Release)
-├── Dependencies/               # Third-party libraries (currently glad; planned: Jolt, ImGui, JSON)
-├── Engine/
-│   ├── rox_engine.h/.cpp       # Top-level rox_engine shared library target
-│   ├── RoxCore/                # (Existing) RoxApp (Win32/X11), Input, Logger, Math, Memory, Resources VFS, Formats, System
-│   ├── RoxGraphics/            # (Existing) RoxRender (OpenGL, FBO, DebugDraw) and RoxScene (meshes, ray picking, particles)
-│   ├── RoxPhysics/             # (Planned) IRoxPhysicsWorld + Jolt / Null backends
-│   ├── RoxNet/                 # (Planned) HTTP client abstraction
-│   ├── RoxChain/               # (Planned) IRoxContentStore (Arweave + cache) & IRoxLedger (Mock / AO / Solana / EVM L2)
-│   ├── RoxWorld/               # (Planned) Component-based world, prefabs, fixed-timestep systems, JSON scene loader
-│   └── RoxAudio/               # (Optional / Planned) Audio abstraction
-├── Editor/                     # (Planned) RoxEditorCore (pure C++17) + RoxEditorUI (Dear ImGui + ImGuizmo)
-├── docs/                       # Documentation assets and design previews
-├── tools/                      # Asset pipeline exporters, utilities, and planned glTF / Arweave publishing tools
-├── LICENSE.md
-└── README.md
-```
-
----
-
 ## Getting Started
 
 ### Prerequisites
@@ -347,7 +273,6 @@ Legend: `[x]` completed, `[ ]` planned or in progress.
 - [x] Set up GitHub Actions CI across Ubuntu 24.04 and Windows (Debug & Release).
 - [x] Build OpenGL rendering backend (`IRoxRenderAPI`), scene graph, skeletal animation, FBOs, debug draw, and 3D ray picking.
 - [x] Implement composite virtual resource provider architecture (`RoxCompositeResourcesProvider`).
-- [ ] Finalize open-source license transition (see [License & Usage](#license--usage)).
 
 ### Stage 2: World Framework & Swappable Physics
 - [ ] Add a fixed-timestep simulation accumulator to the main update loop.
