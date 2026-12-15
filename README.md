@@ -1,202 +1,183 @@
 # Rox-Engine
 
-[![License](https://img.shields.io/badge/license-Torox%20License-blue.svg)](LICENSE.md)
+[![CI](https://github.com/Torox-Labs/rox-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Torox-Labs/rox-engine/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey.svg)](LICENSE.md)
 [![Status](https://img.shields.io/badge/status-alpha-orange.svg)](#project-status)
-[![Contributors](https://img.shields.io/github/contributors/Torox-Labs/rox-engine.svg)](https://github.com/Torox-Labs/rox-engine/graphs/contributors)
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](#prerequisites)
 [![Stars](https://img.shields.io/github/stars/Torox-Labs/rox-engine.svg?style=social&label=Star)](https://github.com/Torox-Labs/rox-engine)
 
-> **"Games are built by developers, run by players, and owned by communities."**
+**Rox-Engine** is a modular **C++17** game engine focused on combining a lightweight native desktop runtime with a **permaweb-native content pipeline** (Arweave) and a **chain-agnostic on-chain ownership layer** (supporting Arweave/AO, Solana, and Ethereum L2 backends).
 
-Rox-Engine is a game engine/framework written in **C++17**, built with the long-term goal of making **Web3-native, decentralized games** easier to create. The vision is peer-to-peer multiplayer, privacy-preserving networking, zero-knowledge proofs and blockchain integration.
+Our goal is to provide a clean, decoupled C++ engine where scenes, meshes, and asset templates can be content-addressed via Arweave (`ar://<txId>`), physics and ledger integrations remain swappable behind strict interfaces, and authoring tools keep core editor logic cleanly separated from UI.
 
 > [!NOTE]
-> **Rox-Engine is in early Alpha.** Today the repository contains the foundation of the engine: the core (app/window, logging, math, memory, input, resources, formats), an OpenGL-based renderer and a scene layer. The Web3 features described under [Vision](#vision-key-features) are **planned, not implemented yet**. See [Project Status](#project-status) for an honest breakdown.
-
-Related repositories in the Torox-Labs organization:
-
-- [Rox-Engine](https://github.com/Torox-Labs/rox-engine) (this repository)
-- [Torox-Math](https://github.com/Torox-Labs/torox-math)
-- [Orox-Token](https://github.com/Torox-Labs/orox-token)
-- [Torox-SDK](https://github.com/Torox-Labs/torox-sdk)
-- [P2P Game Sample](https://github.com/Torox-Labs/p2p-game-sample)
-
-Contributions from the community are highly encouraged!
+> **Rox-Engine is in active Alpha development.** The world framework (`RoxWorld`), swappable physics (`RoxPhysics`), permaweb/ledger services (`RoxNet`, `RoxChain`), and sandbox editor (`RoxEditorCore` / `RoxEditorUI`) are currently being designed and built. See [Project Status](#project-status) for details.
 
 ## Table of Contents
 
 - [Project Status](#project-status)
-- [What We Are Doing Next](#what-we-are-doing-next)
-- [Learning Path](#learning-path)
-- [Vision (Key Features)](#vision-key-features)
-- [Sandbox UI](#sandbox-ui)
 - [Architecture Overview](#architecture-overview)
-- [Repository Layout](#repository-layout)
+  - [Layered Module Architecture](#layered-module-architecture)
+  - [Architectural Principles](#architectural-principles)
+  - [Permaweb Content & Async Ownership Flow](#permaweb-content--async-ownership-flow)
 - [Getting Started](#getting-started)
   - [Prerequisites](#prerequisites)
   - [Build](#build)
   - [Basic Usage](#basic-usage)
   - [Troubleshooting](#troubleshooting)
-- [Documentation](#documentation)
+- [Sandbox Editor](#sandbox-editor)
+- [Repository Layout](#repository-layout)
 - [Roadmap](#roadmap)
+- [Long-Term Research](#long-term-research)
 - [Glossary](#glossary)
-- [Contributing](#contributing)
-- [License](#license)
+- [License & Usage](#license--usage)
 - [Contact](#contact)
 
 ---
 
 ## Project Status
 
-| Area                                          | Status         | Notes                                                                 |
-| --------------------------------------------- | -------------- | --------------------------------------------------------------------- |
-| Core (app, logger, math, memory, input, etc.) | In progress    | Lives in `Engine/RoxCore`.                                            |
-| OpenGL renderer and scene layer               | In progress    | Lives in `Engine/RoxGraphics`. Uses [glad](https://glad.dav1d.de/).   |
-| Windows support                               | Working        | Native window via the Win32 platform adapter.                         |
-| Linux support                                 | Partial        | The project configures and compiles with CMake and GCC. A Linux window adapter is not finished yet. |
-| macOS / iOS / Android / WebAssembly           | Early scaffolding | Platform hooks exist in CMake; not verified.                       |
-| P2P networking                                | Not started    | Planned.                                                              |
-| Blockchain, wallets, ZKPs, anonymity networks | Not started    | Planned (see [Vision](#vision-key-features)).                         |
-| Sandbox UI / editor                           | Concept        | The screenshot below is a design preview.                             |
+| Area | Status |
+| --- | --- | 
+| Core (`Engine/RoxCore`) | Working / Active | 
+| Graphics (`Engine/RoxGraphics`) | Working / Active | 
+| Windows desktop (Win32) | Working | 
+| Linux desktop (X11 / GLX) | Working | 
+| macOS / iOS / Android / WebAssembly | 
+| Gameplay framework (`RoxWorld`) | Planned | 
+| Physics (`RoxPhysics`) | Planned | 
+| Permaweb & Ledger (`RoxNet`, `RoxChain`) | Planned | 
+| Sandbox Editor (`RoxEditorCore`, `RoxEditorUI`) | Concept / Planned | 
+| P2P networking, anonymity networks, ZKPs | Long-Term Research 
 
-_Last verified: December 11, 2026 (Linux build with GCC 13 / CMake)._
+> [!NOTE]
+> P2P networking, anonymity networks, ZKPs are Outside of current active scope; see [Long-Term Research](#long-term-research).
 
-## What We Are Doing Next
-
-Our current focus (Phase 1 of the [Roadmap](#roadmap)):
-
-1. **Stabilize the core on every platform.** Finish the Linux window/platform adapter, then verify macOS.
-2. **Make the project easy to build and learn.** Clear build steps, a working example, and better docs (this README is the first step).
-3. **Add a minimal sample app** that opens a window and renders a triangle using `RoxApp` and the renderer.
-4. **Prototype basic P2P networking** so two game instances can exchange messages.
-5. **Design the blockchain abstraction layer** (interfaces first, no chain-specific code yet).
-
-Want to help? Look at the list above and open an issue to say which item you would like to take.
-
-## Learning Path
-
-New to game engines, C++ or Web3? You do not have to understand everything at once. Follow this order:
-
-1. **Build the project** using [Getting Started](#getting-started) and confirm it compiles.
-2. **Read the [Architecture Overview](#architecture-overview)** and [Repository Layout](#repository-layout) to see how the pieces fit.
-3. **Read `Engine/RoxCore/RoxApp`.** It is the entry point of every game: it creates the window and runs the main loop (`onInit`, `onFrame`, ...).
-4. **Read `Engine/RoxGraphics/RoxRender`.** This is where drawing happens (OpenGL, shaders, textures, buffers).
-5. **Read `Engine/RoxGraphics/RoxScene`.** Cameras, meshes, materials and transforms.
-6. **Skim the [Glossary](#glossary)** whenever a Web3 or graphics term is unfamiliar.
-7. **Pick a small task** (a typo, a doc improvement, a platform fix) and make your first pull request. See [Contributing](#contributing).
-
-Useful background reading:
-
-- [LearnOpenGL](https://learnopengl.com/) for rendering concepts.
-- [CMake Tutorial](https://cmake.org/cmake/help/latest/guide/tutorial/index.html) for the build system.
-- [Game Programming Patterns](https://gameprogrammingpatterns.com/) for the game loop and engine architecture.
-- [Ethereum.org: Intro to Ethereum](https://ethereum.org/en/developers/docs/intro-to-ethereum/) and [Zero-Knowledge Proofs explained](https://ethereum.org/en/zero-knowledge-proofs/) for the Web3 vision.
-
-## Vision (Key Features)
-
-> [!IMPORTANT]
-> Everything in this section describes **where Rox-Engine is going**, not what is available today.
-
-### P2P Networking for Game Connectivity
-
-- **Decentralized multiplayer:** direct peer-to-peer connections, with each game instance acting as a node.
-- **Serverless architecture:** removes dependence on centralized servers, lowering cost and single points of failure.
-- **Scalable networking:** designed to support many concurrent players efficiently.
-
-### Anonymity Network Integration
-
-- **Enhanced privacy:** planned integration with networks such as Tor or I2P to hide players' IP addresses and metadata.
-- **Secure communication:** encrypted channels between nodes.
-- **User safety:** protection from DDoS attacks and location tracking.
-
-### Zero-Knowledge Proofs (ZKPs)
-
-- **Secure verification:** experimental ZKP mechanisms so players can prove ownership of in-game assets without revealing sensitive data.
-- **Anti-cheating:** verify player actions without exposing the underlying data.
-- **Cryptographic research:** exploring techniques to improve game security and integrity.
-
-_In short:_ a ZKP lets one party (the prover) convince another (the verifier) that a statement is true without revealing anything beyond that fact.
-
-### Distributed Ledger Technology
-
-- **Blockchain integration:** synchronize game state across nodes.
-- **Consensus mechanisms:** e.g. Proof of Stake or Practical Byzantine Fault Tolerance, for fairness and consistency.
-- **Immutable records:** a tamper-proof ledger of game events and transactions.
-
-### Comprehensive Web3 Integration
-
-- **Asset management:** NFTs and other blockchain-based assets.
-- **Smart contract interaction:** interfaces for contracts on various chains.
-- **Developer tools and SDKs:** C++ libraries to reduce complexity.
-
-### Wallet Integration via Browser
-
-- **Seamless wallet connections** through the player's web browser, similar to popular Web3 apps.
-- **No in-game software changes** required to link a wallet.
-- **Secure and cross-platform:** encrypted communication and support for major wallets and browsers.
-
-## Sandbox UI
-
-The Rox Engine will include a **Sandbox UI** for visually designing and testing Web3-native games. The image below is a **design preview** of the planned experience.
-
-![Sandbox UI Demo](docs/sandbox-ui.png)
+---
 
 ## Architecture Overview
 
-The diagram shows the **target** architecture. Parts that already exist are the Runtime's rendering, and the core modules; networking and blockchain layers are planned.
+### Layered Module Architecture
+
+Rox-Engine follows a strict layered dependency model where every dependency points downward and swappable backends implement pure engine interfaces:
 
 ```mermaid
-graph LR
-  Editor["Rox Editor"] -->|Exports| BuildPipeline["Build & Deployment Pipeline"]
-  BuildPipeline -->|Smart Contract ABI| BAL["Blockchain Abstraction Layer"]
-  BAL -->|RPC| Blockchain["Ethereum / Polygon / ..."]
-  Editor -->|Game Assets| Runtime["Rox Runtime (C++ / WASM)"]
-  Runtime -->|Rendering| GPU["Graphics API"]
-  Runtime -->|Networking| P2P["Libp2p / Custom P2P"]
-  Runtime -->|On-Chain Calls| BAL
+flowchart TB
+    subgraph Apps["Applications (Top Layer)"]
+        GameApp["Game / Runtime App"]
+        RoxEditorApp["RoxEditor App"]
+    end
+
+    subgraph Backends["Swappable Backends (Third-Party Isolated)"]
+        JoltBackend["RoxPhysicsJolt (Jolt Physics)"]
+        NullBackend["RoxPhysicsNull (Headless / Tests)"]
+        ArweaveStore["ArweaveContentStore (ar:// + Disk Cache)"]
+        LedgerBackends["Ledger Backends (Mock / Arweave AO / Solana / Ethereum L2)"]
+    end
+
+    subgraph Editor["Editor Layer (Planned)"]
+        RoxEditorUI["RoxEditorUI (Thin Dear ImGui + ImGuizmo Shell)"]
+        RoxEditorCore["RoxEditorCore (Pure C++17: Context, Commands, Serializer)"]
+        RoxEditorUI --> RoxEditorCore
+    end
+
+    subgraph Framework["Framework Layer (Planned)"]
+        RoxWorld["RoxWorld (Components, Prefabs, Fixed-Timestep Systems, Event Bus)"]
+    end
+
+    subgraph Services["Service Interfaces (Planned)"]
+        RoxPhysics["RoxPhysics (IRoxPhysicsWorld + Opaque Handles)"]
+        RoxChain["RoxChain (IRoxContentStore, IRoxLedger)"]
+        RoxNet["RoxNet (HTTP Client)"]
+        RoxAudio["RoxAudio (Optional Audio Interface)"]
+        RoxChain --> RoxNet
+    end
+
+    subgraph Foundation["Existing Engine Foundation"]
+        RoxGraphics["RoxGraphics (IRoxRenderAPI, OpenGL, RoxScene, RoxFBO, RoxDebugDraw)"]
+        RoxCore["RoxCore (RoxApp, Win32/X11, RoxMath, RoxInput, RoxResources VFS, RoxMemory)"]
+        RoxGraphics --> RoxCore
+    end
+
+    GameApp --> RoxWorld
+    RoxEditorApp --> RoxEditorUI
+    RoxEditorUI --> RoxGraphics
+    RoxEditorCore --> RoxWorld
+
+    RoxWorld --> RoxPhysics
+    RoxWorld --> RoxChain
+    RoxWorld --> RoxAudio
+    RoxWorld --> RoxGraphics
+
+    RoxPhysics --> RoxCore
+    RoxNet --> RoxCore
+    RoxAudio --> RoxCore
+
+    JoltBackend -.->|implements| RoxPhysics
+    NullBackend -.->|implements| RoxPhysics
+    ArweaveStore -.->|implements| RoxChain
+    ArweaveStore -.->|plugs into VFS| RoxCore
+    LedgerBackends -.->|implements| RoxChain
 ```
 
-![Rox Engine Architecture Overview](docs/architecture-overview.png)
+### Architectural Principles
 
-Rox-Engine is modular. The planned modules are:
+1. **Strict one-way dependencies:** `RoxCore` depends on nothing else in the engine. Game/runtime applications never link editor targets.
+2. **Backend isolation:** Third-party headers (Jolt Physics, HTTP/RPC libraries, Dear ImGui) are restricted strictly to backend or UI targets. 
+3. **Composition over deep inheritance:** `RoxWorld` builds entities and prefabs from composable components rather than rigid C++ class hierarchies, communicating across systems via a lightweight event bus so simulation code never calls network or ledger code directly.
+4. **Offline-first operation:** Local disk caches, `sha256` manifest verification, local asset fallbacks, and a `MockLedger` ensure applications and tests run reliably without network or devnet availability.
+5. **No private keys in the native client:** Content reads use standard HTTPS against Arweave gateways. Ownership writes run asynchronously behind `IRoxLedger` (via a local mock or an external relayer/oracle service), keeping wallet key management out of the C++ client and avoiding frame hitches on chain finality.
 
-- **Game Engine Core** (exists): rendering, input handling, scene management, resources.
-- **Networking Module** (planned): P2P connections and network topology.
-- **Blockchain Module** (planned): transactions, smart contracts and assets.
-- **Security Module** (planned): cryptography, ZKPs and anonymity features.
-- **Wallet Integration Module** (planned): secure wallet connections via the browser.
-- **SDK and APIs** (planned): tools for building and customizing games.
+### Permaweb Content & Async Ownership Flow
 
-## Repository Layout
+Asset loading and on-chain ownership are intentionally separated into two distinct paths: **content-addressed reads** from Arweave and **non-blocking writes** through a chain-agnostic ledger adapter.
 
-```text
-rox-engine/
-├── CMakeLists.txt          # Top-level build configuration
-├── Dependencies/           # Third-party code (currently glad, the OpenGL loader)
-├── Engine/
-│   ├── rox_engine.h/.cpp   # The rox_engine shared library target
-│   ├── RoxCore/            # App/window, logger, math, memory, input, resources, formats, system
-│   └── RoxGraphics/        # RoxRender (OpenGL renderer) and RoxScene (scene graph)
-├── docs/                   # Images and documentation assets
-├── tools/                  # Asset pipeline scripts (.rms/.ran/.rsh exporters, OBJ converter, shader compiler)
-├── LICENSE.md
-└── README.md
+```mermaid
+sequenceDiagram
+    participant App as Runtime (RoxWorld)
+    participant VFS as RoxResources VFS + ArweaveProvider
+    participant Cache as Local Disk Cache
+    participant Arweave as Arweave Gateway
+    participant Ledger as IRoxLedger (Mock / Oracle)
+    participant Chain as Arweave AO / Solana / EVM L2
+
+    Note over App,Arweave: Content-Addressed Scene & Asset Read Path
+    App->>VFS: Request scene manifest or template (ar://{txId})
+    VFS->>Cache: Check cached immutable blob by txId
+    alt Cache Hit
+        Cache-->>VFS: Return cached bytes immediately
+    else Cache Miss
+        VFS->>Arweave: HTTPS GET /{txId}
+        Arweave-->>VFS: Immutable JSON manifest / asset data
+        VFS->>Cache: Store immutable copy by txId
+    end
+    VFS-->>App: Verified payload (sha256 checked against manifest)
+    App->>App: Instantiate entities, meshes, and physics bodies
+
+    Note over App,Chain: Asynchronous Asset Ownership Write Path
+    App->>Ledger: requestClaim(playerAddress, templateTxId, metadata)
+    alt Offline / Local Dev (MockLedger)
+        Ledger-->>App: Immediate local claim receipt (Mock tokenId)
+    else On-Chain Backend
+        Ledger->>Chain: Submit claim / mint tx (metadata URI = ar://{templateTxId})
+        Chain-->>Ledger: Confirmed ledgerTokenId + claimTxSignature
+        Ledger-->>App: Async pollClaim() → OwnershipState::Owned
+    end
 ```
-
 ## Getting Started
 
 ### Prerequisites
 
-- **Operating system:** Windows 10+ (best supported), Linux (compiles; window support in progress). Other platforms are experimental.
-- **Compiler:** a C++17 compiler (MSVC 2019+, GCC 9+ or Clang 10+).
-- **Build system:** [CMake](https://cmake.org/download/) 3.21 or higher.
-- **Graphics:** a GPU/driver with OpenGL support. The OpenGL loader (glad) is bundled in `Dependencies/`.
+- **Operating System:** Windows 10+ (Win32) or Linux (X11/GLX, verified on Ubuntu 24.04).
+- **Compiler:** C++17 compiler (MSVC 2019+, GCC 9+, or Clang 10+).
+- **Build System:** [CMake](https://cmake.org/download/) 3.21 or higher.
+- **Graphics & Windowing:** OpenGL-capable GPU/driver. The OpenGL loader (`glad`) is bundled in `Dependencies/`. On Linux, X11 development headers (`libx11-dev`) are required at compile time; OpenGL/GLX is loaded dynamically at runtime via `libGL.so.1`.
 
-Nothing else needs to be installed to build the engine today. Boost, OpenSSL, Torox-Math and Orox-Token are **not required**; they may be integrated in later phases.
-
-Quick install of the toolchain on Ubuntu/Debian:
+Install build prerequisites on Ubuntu / Debian:
 
 ```bash
-sudo apt-get install build-essential cmake git
+sudo apt-get update
+sudo apt-get install build-essential cmake git libx11-dev
 ```
 
 ### Build
@@ -205,195 +186,146 @@ sudo apt-get install build-essential cmake git
 git clone https://github.com/Torox-Labs/rox-engine.git
 cd rox-engine
 
-# 1. Configure
-cmake -S . -B build
+# 1. Configure (Debug or Release)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 
-# 2. Compile
-cmake --build build
+# 2. Build
+cmake --build build --parallel
 
-# Optional: choose a build type (Debug is the default)
+# Optional: Release build
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
 ```
 
-On success you will find the static libraries and the `rox_engine` shared library under `build/lib/` (on Windows with Visual Studio, in `build/lib/Debug` or `build/lib/Release`).
+Compiled static libraries and the `rox_engine` shared library are placed under `build/lib/<Config>/` (for example `build/lib/Debug/` or `build/lib/Release/`).
 
 > [!NOTE]
-> The repository does not use Git submodules, so no `git submodule` step is needed.
+> The repository does not use Git submodules, so no `git submodule` initialization step is required.
 
 ### Basic Usage
 
 > [!WARNING]
-> The engine API is still changing and there is no project generator script yet. For a working game template, see the [P2P Game Sample](https://github.com/Torox-Labs/p2p-game-sample).
+> The engine API is evolving rapidly while `RoxWorld` and the service layers are under active design. For a working CMake sample using the current rendering and 3D ray-picking APIs, see [Torox-Labs/p2p-game-sample](https://github.com/Torox-Labs/p2p-game-sample) (`cube_test_cmake/`).
 
-A game derives from `RoxApp::RoxApp` and overrides the lifecycle callbacks:
+At the current foundation layer, an application derives from `RoxApp::RoxApp` and overrides its lifecycle callbacks:
 
 ```cpp
 #include <RoxApp/RoxApp.h>
+#include <RoxLogger/RoxLogger.h>
+#include <RoxRender/RoxRender.h>
 
-class MyGame : public RoxApp::RoxApp
+class MyApp : public RoxApp::RoxApp
 {
 private:
     bool onSplash() override
     {
-        // Return true to show a splash screen first
-        return false;
+        RoxRender::setClearColor(0.15f, 0.18f, 0.24f, 1.0f);
+        RoxRender::clear(true, true);
+        return true;
     }
 
     void onInit() override
     {
-        // Load resources, create the scene
+        // Load resources and initialize scene state
     }
 
     void onFrame(unsigned int dt) override
     {
-        // Update and draw. `dt` is the time since the last frame (ms).
+        // Update simulation and render frame (`dt` is elapsed time in ms)
+    }
+
+    void onFree() override
+    {
+        // Release resources
     }
 };
 
 int main()
 {
-    MyGame game;
-    RoxLogger::log() << "My Game\n";
-    game.startWindowed(100, 100, 640, 480, 0); // x, y, width, height, antialiasing
+    MyApp app;
+    RoxLogger::log() << "Starting Rox-Engine application\n";
+    app.startWindowed(100, 100, 1280, 720, 0); // x, y, width, height, antialiasing
     return 0;
 }
 ```
 
-_Notes:_
-
-- The include path is currently `RoxApp/RoxApp.h`. We plan to rename it to `Rox/Rox.h` in a future release for consistency.
-- This snippet shows the intended structure; check `Engine/RoxCore/RoxApp/RoxApp.h` for the exact, current signatures.
+Check [`Engine/RoxCore/RoxApp/RoxApp.h`](Engine/RoxCore/RoxApp/RoxApp.h) for the full set of current lifecycle hooks (`onResize`, `onSuspend`, `onRestore`, etc.).
 
 ### Troubleshooting
 
-| Problem                                        | Fix                                                                                          |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `CMake 3.21 or higher is required`             | Upgrade CMake from [cmake.org](https://cmake.org/download/) (or `pip install cmake`).        |
-| `No CMAKE_CXX_COMPILER could be found`         | Install a compiler (`build-essential` on Linux, "Desktop development with C++" on Windows).  |
-| Build is slow                                  | Use parallel builds: `cmake --build build -j 4`.                                             |
-| Stale or confusing build errors                | Delete the `build/` folder and configure again.                                              |
-
-Still stuck? [Open an issue](https://github.com/Torox-Labs/rox-engine/issues) with your OS, compiler and the full error output.
-
----
-
-## Documentation
-
-Documentation is still being developed. Planned content:
-
-- **API reference** for all classes and modules.
-- **Tutorials:** step-by-step guides for common tasks.
-- **Sample projects** demonstrating engine capabilities.
-- **Integration guides** for blockchains, anonymity services and wallet providers.
-
-For now, the best documentation is this README and the source code under `Engine/`. The `/docs` directory currently only holds images. A documentation website at [docs.torox.org](https://docs.torox.org) is _coming soon_.
+| Problem | Fix |
+| --- | --- |
+| `Could NOT find X11` on Linux | Install X11 development headers: `sudo apt-get install libx11-dev`. |
+| `CMake 3.21 or higher is required` | Upgrade CMake from [cmake.org](https://cmake.org/download/) (or `pip install cmake`). |
+| `No CMAKE_CXX_COMPILER could be found` | Install `build-essential` on Linux, or "Desktop development with C++" in Visual Studio on Windows. |
+| Build is slow | Use parallel compilation: `cmake --build build --parallel`. |
+| Stale CMake cache or build errors | Remove the `build/` directory and re-run `cmake -S . -B build`. |
 
 ---
 
 ## Roadmap
 
-Legend: `[x]` done, `[ ]` not done yet, **(in progress)** being worked on.
+Legend: `[x]` completed, `[ ]` planned or in progress.
 
-### Phase 1: Core Development (Current Stage)
+### Stage 1: Core Runtime & Platform Foundation
+- [x] Establish modular C++17 codebase and CMake build configuration (`RoxCore`, `RoxGraphics`).
+- [x] Implement Windows (Win32) and Linux (X11/GLX) platform adapters.
+- [x] Set up GitHub Actions CI across Ubuntu 24.04 and Windows (Debug & Release).
+- [x] Build OpenGL rendering backend (`IRoxRenderAPI`), scene graph, skeletal animation, FBOs, debug draw, and 3D ray picking.
+- [x] Implement composite virtual resource provider architecture (`RoxCompositeResourcesProvider`).
 
-- [x] Set up the project repository and development environment.
-- [x] Establish the foundational codebase.
-- [x] Build the project with CMake on Windows and Linux.
-- [ ] **(in progress)** Develop core engine functionality (rendering, input handling, scene management) using OpenGL.
-- [ ] **(in progress)** Complete Linux platform support (window adapter), then macOS and iOS.
-- [ ] Add a minimal sample app (window + triangle).
-- [ ] Implement basic P2P networking.
-- [ ] Establish the initial blockchain interaction layer.
-- [ ] Release an Alpha version for internal testing.
+### Stage 2: World Framework & Swappable Physics
+- [ ] Add a fixed-timestep simulation accumulator to the main update loop.
+- [ ] Implement `RoxWorld` (component/archetype entity layer, JSON scene loader/serializer, and internal event bus).
+- [ ] Implement `RoxPhysics` (`IRoxPhysicsWorld` interface, Jolt Physics backend, Null/headless backend, and shared conformance tests).
+- [ ] Add a glTF asset import path alongside existing asset pipeline tools.
 
-### Phase 2: Feature Expansion
+### Stage 3: Permaweb Content Pipeline & Async Ledger Layer
+- [ ] Implement `RoxNet` HTTP client layer.
+- [ ] Implement `RoxChain` content store (`IRoxContentStore`, `ArweaveResourcesProvider` chained with local disk cache, `sha256` manifest verification, and local fallback).
+- [ ] Add `tools/rox-publish` for uploading scene manifests and asset templates to Arweave.
+- [ ] Implement async `IRoxLedger` interface with local `MockLedger` and pluggable devnet backends (Arweave/AO, Solana, Ethereum L2).
 
-- [ ] Improve P2P networking with NAT traversal and connection stability.
-- [ ] Integrate [Torox-Math](https://github.com/Torox-Labs/torox-math) for advanced math.
-- [ ] Add anonymity network support (Tor/I2P).
-- [ ] Develop experimental ZKP functionality.
-- [ ] Add smart contract interaction.
-- [ ] Implement wallet integration via the browser.
-- [ ] Evaluate SDL3 and Assimp.
-- [ ] Release a Beta version for community testing.
+### Stage 4: Sandbox Editor & Documentation
+- [ ] Implement `RoxEditorCore` (pure C++17 document context, ray-picked selection, command-pattern undo/redo, play-in-editor snapshot/restore, JSON serialization, and headless tests).
+- [ ] Implement `RoxEditorUI` (thin Dear ImGui + ImGuizmo shell over `RoxFBO`).
+- [ ] Add optional `RoxAudio` abstraction.
+- [ ] Expand API documentation, architecture guides, and developer tutorials.
 
-### Phase 3: Optimization and Security
+---
 
-- [ ] Optimize performance across platforms.
-- [ ] Run security audits and vulnerability assessments.
-- [ ] Refine and test ZKP implementations.
-- [ ] Improve consensus algorithms for ledger synchronization.
-- [ ] Expand documentation and create developer tutorials.
-- [ ] Support major wallet providers.
-- [ ] Release Version 1.0.
+## Long-Term Research
 
-### Phase 4: Community and Ecosystem Building
+The following areas remain part of Torox-Labs' long-term vision but are **explicitly outside current active development** so the core engine, permaweb content pipeline, and editor can be delivered cleanly first:
 
-- [ ] Establish a community forum and support channels.
-- [ ] Host developer workshops and webinars.
-- [ ] Encourage community contributions and third-party integrations.
-- [ ] Explore partnerships with blockchain platforms and gaming studios.
-- [ ] Continuously improve the engine based on feedback.
-- [ ] Develop a marketplace for Web3 assets and plugins.
+- **Peer-to-Peer (P2P) Multiplayer Networking:** Decentralized state synchronization, NAT traversal, and server-less networking topologies.
+- **Privacy & Anonymity Networks:** Experimental routing over networks such as Tor or I2P to reduce player metadata exposure.
+- **Zero-Knowledge Proofs (ZKPs) & On-Chain Verification:** Moving beyond trusted relayer/oracle validation toward verifiable gameplay proofs and privacy-preserving asset verification.
+- **Expanded Platform Targets:** Full platform support for macOS, iOS, Android, and WebAssembly beyond the current Windows and Linux desktop focus.
 
 ---
 
 ## Glossary
 
-| Term                          | Meaning                                                                                   |
-| ----------------------------- | ----------------------------------------------------------------------------------------- |
-| **Game loop**                 | The cycle that reads input, updates the game and draws a frame, many times per second.    |
-| **OpenGL**                    | A cross-platform graphics API used to draw on the GPU.                                    |
-| **glad**                      | A small library that loads OpenGL functions at runtime.                                   |
-| **Shader**                    | A small program that runs on the GPU to decide how things look.                           |
-| **P2P (peer-to-peer)**        | Players connect directly to each other instead of through a central server.               |
-| **Blockchain / ledger**       | A shared, tamper-resistant record of transactions kept by many computers.                 |
-| **Smart contract**            | A program that runs on a blockchain and enforces rules automatically.                     |
-| **NFT**                       | A unique digital token on a blockchain, often used to represent in-game items.            |
-| **ZKP (zero-knowledge proof)**| A way to prove something is true without revealing the underlying data.                   |
-| **Tor / I2P**                 | Networks that hide users' IP addresses by routing traffic through multiple relays.        |
-| **WASM (WebAssembly)**        | A format that lets compiled code (such as C++) run in web browsers.                       |
+| Term | Meaning |
+| --- | --- |
+| **Fixed-timestep loop** | Running physics and simulation updates at a constant step size (e.g., 60 Hz) using a time accumulator, independent of display frame rate. |
+| **OpenGL / `glad`** | Cross-platform graphics API (`OpenGL`) and the bundled runtime function loader (`glad`) used by `RoxRender`. |
+| **Composite VFS** | Layered virtual file system (`RoxCompositeResourcesProvider`) that resolves asset paths across multiple providers in priority order (e.g., disk cache → Arweave → local files). |
+| **Arweave / Permaweb (`txId`)** | Permanent, content-addressed storage network where immutable JSON manifests, meshes, and asset templates are referenced by transaction ID (`ar://<txId>`). |
+| **Asset Template vs. Ledger Instance** | An immutable item/asset definition stored on Arweave (`templateTxId`) versus a specific player-owned instance minted asynchronously on a ledger (`ledgerTokenId`, `claimTxSignature`). |
+| **Opaque Handle** | Lightweight numeric ID (e.g., `BodyHandle`, `CharacterHandle`) used across engine boundaries so third-party backend pointers never leak into gameplay code. |
+| **Arweave/AO, Solana, Ethereum L2** | Target blockchain ecosystems supported behind the swappable `IRoxLedger` interface for on-chain asset ownership. |
+| **ZKP (Zero-Knowledge Proof)** | Cryptographic proof that a statement is valid without revealing the underlying data (long-term research). |
 
 ---
 
-## Contributing
+## License & Usage
 
-We are excited to collaborate with developers and enthusiasts who share our vision.
+Rox-Engine is currently **All Rights Reserved** and is publicly visible for viewing and portfolio purposes only; no permission is granted to use, copy, modify, or distribute the source code. Please read [LICENSE.md](LICENSE.md) for the full notice.
 
-1. **Fork** the repository using the "Fork" button at the top right of this page.
-2. **Create a feature branch:**
-
-   ```bash
-   git checkout -b feature/YourFeature
-   ```
-
-3. **Make your changes** and confirm the project still builds (see [Build](#build)).
-4. **Commit** with a clear message:
-
-   ```bash
-   git commit -m "Add YourFeature"
-   ```
-
-5. **Push** to your fork:
-
-   ```bash
-   git push origin feature/YourFeature
-   ```
-
-6. **Open a pull request** describing what you changed and why.
-
-New here? Documentation fixes, build testing on your platform and small bug fixes are great first contributions. A dedicated `CONTRIBUTING.md` is planned.
-
----
-
-## License
-
-Rox-Engine is **not** MIT-licensed. It uses the Torox dual-license system described in [LICENSE.md](LICENSE.md):
-
-- a **Free Use License** for non-commercial and commercial use under specific conditions, and
-- a **Commercial License** for use on proprietary platforms (for example PlayStation, Xbox and Nintendo systems).
-
-Please read [LICENSE.md](LICENSE.md) for the full terms before using the engine in a product.
+> [!NOTE]
+> An open-source license transition is planned as part of the upcoming foundations work. Until that transition is finalized, code contributions and pull requests cannot be accepted under an open license. Architectural feedback, bug reports, and questions are welcome via [GitHub Issues](https://github.com/Torox-Labs/rox-engine/issues).
 
 ---
 
@@ -402,13 +334,3 @@ Please read [LICENSE.md](LICENSE.md) for the full terms before using the engine 
 - **Email:** [support@torox.org](mailto:support@torox.org)
 - **Website:** [torox.org](https://torox.org)
 - **GitHub Issues:** [Submit an issue](https://github.com/Torox-Labs/rox-engine/issues)
-
----
-
-## Acknowledgments
-
-Thank you to all contributors, supporters and the open-source community for your input and collaboration.
-
-_Rox-Engine is in active development. Some features are conceptual or experimental, and we will keep the community updated through regular commits and roadmap adjustments._
-
-_Last updated: December 11, 2026_
