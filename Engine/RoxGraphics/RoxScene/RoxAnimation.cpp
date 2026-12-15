@@ -21,7 +21,7 @@ namespace RoxScene
 
 bool RoxAnimation::load(const char* name)
 {
-    defaultLoadFunction(loadNan);
+    defaultLoadFunction(loadRan);
 
     if (!RoxSceneShared<SharedAnimation>::load(name))
         return false;
@@ -59,7 +59,7 @@ void RoxAnimation::create(const SharedAnimation& res)
     m_mask.free();
 }
 
-bool RoxAnimation::loadNan(SharedAnimation& res, ResourceData& data, const char* name)
+bool RoxAnimation::loadRan(SharedAnimation& res, ResourceData& data, const char* name)
 {
     RoxFormats::RoxAnim ran;
     if (!ran.read(data.getData(), data.getSize()))

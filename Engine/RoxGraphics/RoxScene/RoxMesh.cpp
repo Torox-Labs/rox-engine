@@ -49,12 +49,12 @@ bool frustum_cull_enabled = true;
 
 }
 
-bool RoxMesh::loadNmsMeshSection(SharedMesh& res, const void* data, size_t size, int version)
+bool RoxMesh::loadRmsMeshSection(SharedMesh& res, const void* data, size_t size, int version)
 {
-    RoxFormats::nms_mesh_chunk c;
-    if (!c.read_header(data, size, version))
+    RoxFormats::RmsMeshChunk c;
+    if (!c.readHeader(data, size, version))
     {
-        log() << "nms load warning: invalid mesh chunk\n";
+        log() << "rms load warning: invalid mesh chunk\n";
         return false;
     }
 
@@ -65,25 +65,25 @@ bool RoxMesh::loadNmsMeshSection(SharedMesh& res, const void* data, size_t size,
     int pos_offset = -1;
     for (size_t i = 0; i < c.elements.size(); ++i)
     {
-        const RoxFormats::nms_mesh_chunk::element& e = c.elements[i];
-        RoxLogger::log() << "nms mesh elements " << e.type << " :\noffset: " << e.offset
+        const RoxFormats::RmsMeshChunk::Element& e = c.elements[i];
+        RoxLogger::log() << "rms mesh elements " << e.type << " :\noffset: " << e.offset
                          << "\ndimension: " << e.dimension << "\ntype: " << e.type
                          << "\ndata_type: " << e.data_type << "\nsemantics: " << e.semantics << "\n";
         const RoxRender::RoxVBO::VERTEX_ATRIB_TYPE type = RoxRender::RoxVBO::VERTEX_ATRIB_TYPE(e.data_type);
         switch (e.type)
         {
-        case RoxFormats::nms_mesh_chunk::pos:
+        case RoxFormats::RmsMeshChunk::pos:
             res.vbo.setVertices(e.offset, e.dimension, type);
             if (pos_offset < 0 &&
-                e.data_type == RoxFormats::nms_mesh_chunk::float32 &&
+                e.data_type == RoxFormats::RmsMeshChunk::float32 &&
                 e.dimension >= 3)
             {
                 pos_offset = static_cast<int>(e.offset);
             }
             break;
-        case RoxFormats::nms_mesh_chunk::normal: res.vbo.setNormals(e.offset, type); break;
-        case RoxFormats::nms_mesh_chunk::color: res.vbo.setColors(e.offset, e.dimension, type); break;
-        default: res.vbo.setTexCoord(e.type - RoxFormats::nms_mesh_chunk::tc0, e.offset, e.dimension, type); break;
+        case RoxFormats::RmsMeshChunk::normal: res.vbo.setNormals(e.offset, type); break;
+        case RoxFormats::RmsMeshChunk::color: res.vbo.setColors(e.offset, e.dimension, type); break;
+        default: res.vbo.setTexCoord(e.type - RoxFormats::RmsMeshChunk::tc0, e.offset, e.dimension, type); break;
         }
     }
 
@@ -94,7 +94,7 @@ bool RoxMesh::loadNmsMeshSection(SharedMesh& res, const void* data, size_t size,
     case 0: break; //to indices
     case 2: res.vbo.setIndexData(c.indices_data, RoxRender::RoxVBO::INDEX_2D, c.indices_count); break;
     case 4: res.vbo.setIndexData(c.indices_data, RoxRender::RoxVBO::INDEX_4D, c.indices_count); break;
-    default: log() << "nms load warning: invalid index size\n"; return false;
+    default: log() << "rms load warning: invalid index size\n"; return false;
     }
 
     if (pos_offset >= 0 && c.vertices_data && c.verts_count > 0 &&
@@ -112,7 +112,7 @@ bool RoxMesh::loadNmsMeshSection(SharedMesh& res, const void* data, size_t size,
 
     if (c.indices_data && c.indices_count > 0)
     {
-        if (c.index_size == RoxFormats::nms_mesh_chunk::index2b)
+        if (c.index_size == RoxFormats::RmsMeshChunk::index2b)
         {
             res.collision_indices.resize(c.indices_count);
             const unsigned char* idx_base = static_cast<const unsigned char*>(c.indices_data);
@@ -123,7 +123,7 @@ bool RoxMesh::loadNmsMeshSection(SharedMesh& res, const void* data, size_t size,
                 res.collision_indices[k] = static_cast<unsigned int>(val);
             }
         }
-        else if (c.index_size == RoxFormats::nms_mesh_chunk::index4b)
+        else if (c.index_size == RoxFormats::RmsMeshChunk::index4b)
         {
             res.collision_indices.resize(c.indices_count);
             const unsigned char* idx_base = static_cast<const unsigned char*>(c.indices_data);
@@ -155,7 +155,7 @@ bool RoxMesh::loadNmsMeshSection(SharedMesh& res, const void* data, size_t size,
         res.groups.resize(c.lods[i].groups.size());
         for (size_t j = 0; j < res.groups.size(); ++j)
         {
-            const RoxFormats::nms_mesh_chunk::group& from = c.lods[i].groups[j];
+            const RoxFormats::RmsMeshChunk::Group& from = c.lods[i].groups[j];
             SharedMesh::Group& to = res.groups[j];
 
             to.name = from.name;
@@ -217,30 +217,30 @@ bool RoxMesh::loadNmsMeshSection(SharedMesh& res, const void* data, size_t size,
     return true;
 }
 
-bool RoxMesh::loadNmsSkeletonSection(SharedMesh& res, const void* data, size_t size, int version)
+bool RoxMesh::loadRmsSkeletonSection(SharedMesh& res, const void* data, size_t size, int version)
 {
-    RoxFormats::nms_skeleton_chunk c;
+    RoxFormats::RmsSkeletonChunk c;
     if (!c.read(data, size, version))
     {
-        log() << "nms load warning: invalid skeleton chunk\n";
+        log() << "rms load warning: invalid skeleton chunk\n";
         return false;
     }
 
     for (size_t i = 0; i < c.bones.size(); ++i)
     {
-        RoxFormats::nms_skeleton_chunk::bone& b = c.bones[i];
+        RoxFormats::RmsSkeletonChunk::Bone& b = c.bones[i];
         res.skeleton.addBone(b.name.c_str(), b.pos, b.rot, b.parent);
     }
 
     return true;
 }
 
-bool RoxMesh::loadNmsMaterialSection(SharedMesh& res, const void* data, size_t size, int version)
+bool RoxMesh::loadRmsMaterialSection(SharedMesh& res, const void* data, size_t size, int version)
 {
-    RoxFormats::nms_material_chunk c;
+    RoxFormats::RmsMaterialChunk c;
     if (!c.read(data, size, version))
     {
-        log() << "nms load warning: invalid materials chunk\n";
+        log() << "rms load warning: invalid materials chunk\n";
         return false;
     }
 
@@ -248,7 +248,7 @@ bool RoxMesh::loadNmsMaterialSection(SharedMesh& res, const void* data, size_t s
     res.materials.resize(mat_idx_off + c.materials.size());
     for (size_t i = 0; i < c.materials.size(); ++i)
     {
-        const RoxFormats::nms_material_chunk::material_info& from = c.materials[i];
+        const RoxFormats::RmsMaterialChunk::MaterialInfo& from = c.materials[i];
         RoxMaterial& to = res.materials[i + mat_idx_off];
 
         for (size_t j = 0; j < from.strings.size(); ++j)
@@ -256,27 +256,27 @@ bool RoxMesh::loadNmsMaterialSection(SharedMesh& res, const void* data, size_t s
             const std::string& name = from.strings[j].name;
             const std::string& value = from.strings[j].value;
 
-            if (name == "rox_material" || name == "nya_material")
+            if (name == "rox_material")
             {
                 to.load(value.c_str());
             }
-            else if (name == "rox_shader" || name == "nya_shader")
+            else if (name == "rox_shader")
             {
                 RoxShader sh;
                 sh.load(value.c_str());
                 materialDefaultPass(to).setShader(sh);
             }
-            else if (name == "rox_blend" || name == "nya_blend")
+            else if (name == "rox_blend")
             {
                 RoxRender::State& st = materialDefaultPass(to).getState();
                 st.blend = RoxFormats::blendModeFromString(value.c_str(), st.blend_src, st.blend_dst);
             }
-            else if (name == "rox_cull" || name == "nya_cull")
+            else if (name == "rox_cull")
             {
                 RoxRender::State& st = materialDefaultPass(to).getState();
                 st.cull_face = RoxFormats::cullFaceFromString(value.c_str(), st.cull_order);
             }
-            else if (name == "rox_zwrite" || name == "nya_zwrite")
+            else if (name == "rox_zwrite")
             {
                 materialDefaultPass(to).getState().zwrite = RoxFormats::boolFromString(value.c_str());
             }
@@ -304,12 +304,12 @@ bool RoxMesh::loadNmsMaterialSection(SharedMesh& res, const void* data, size_t s
     return true;
 }
 
-bool RoxMesh::loadNmsGeneralSection(SharedMesh& res, const void* data, size_t size, int version)
+bool RoxMesh::loadRmsGeneralSection(SharedMesh& res, const void* data, size_t size, int version)
 {
-    RoxFormats::nms_general_chunk c;
+    RoxFormats::RmsGeneralChunk c;
     if (!c.read(data, size, version))
     {
-        log() << "nms load warning: invalid general chunk\n";
+        log() << "rms load warning: invalid general chunk\n";
         return false;
     }
 
@@ -317,7 +317,7 @@ bool RoxMesh::loadNmsGeneralSection(SharedMesh& res, const void* data, size_t si
     res.misc.resize(idx_off + c.objects.size());
     for (size_t i = 0; i < c.objects.size(); ++i)
     {
-        const RoxFormats::nms_general_chunk::object& from = c.objects[i];
+        const RoxFormats::RmsGeneralChunk::Object& from = c.objects[i];
         SharedMesh::MiscInfo& to = res.misc[i + idx_off];
         to.name = from.name;
         to.type = from.type;
@@ -340,34 +340,34 @@ bool RoxMesh::loadNmsGeneralSection(SharedMesh& res, const void* data, size_t si
     return true;
 }
 
-bool RoxMesh::loadNms(SharedMesh& res, ResourceData& data, const char* name)
+bool RoxMesh::loadRms(SharedMesh& res, ResourceData& data, const char* name)
 {
-    if (!data.getSize() || data.getSize() < 8 || std::memcmp(data.getData(), "nya mesh", 8) != 0)
+    if (!data.getSize() || data.getSize() < 8 || std::memcmp(data.getData(), "rox mesh", 8) != 0)
         return false;
 
-    RoxFormats::nms m;
-    if (!m.read_chunks_info(data.getData(), data.getSize()))
+    RoxFormats::Rms m;
+    if (!m.readChunksInfo(data.getData(), data.getSize()))
     {
-        log() << "nms load error: invalid nms\n";
+        log() << "rms load error: invalid rms\n";
         return false;
     }
 
     if (m.version != 1 && m.version != 2)
     {
-        log() << "nms load error: unsupported version: " << m.version << "\n";
+        log() << "rms load error: unsupported version: " << m.version << "\n";
         return false;
     }
 
     for (size_t i = 0; i < m.chunks.size(); ++i)
     {
-        const RoxFormats::nms::chunk_info c = m.chunks[i];
+        const RoxFormats::Rms::ChunkInfo c = m.chunks[i];
         switch (c.type)
         {
-        case RoxFormats::nms::mesh_data: if (!loadNmsMeshSection(res, c.data, c.size, m.version)) return false; break;
-        case RoxFormats::nms::skeleton: if (!loadNmsSkeletonSection(res, c.data, c.size, m.version)) return false; break;
-        case RoxFormats::nms::materials: if (!loadNmsMaterialSection(res, c.data, c.size, m.version)) return false; break;
-        case RoxFormats::nms::general: if (!loadNmsGeneralSection(res, c.data, c.size, m.version)) return false; break;
-            //default: log()<<"nms load warning: unknown chunk type\n"; //not an error
+        case RoxFormats::Rms::mesh_data: if (!loadRmsMeshSection(res, c.data, c.size, m.version)) return false; break;
+        case RoxFormats::Rms::skeleton: if (!loadRmsSkeletonSection(res, c.data, c.size, m.version)) return false; break;
+        case RoxFormats::Rms::materials: if (!loadRmsMaterialSection(res, c.data, c.size, m.version)) return false; break;
+        case RoxFormats::Rms::general: if (!loadRmsGeneralSection(res, c.data, c.size, m.version)) return false; break;
+            //default: log()<<"rms load warning: unknown chunk type\n"; //not an error
         }
     }
 
@@ -401,7 +401,7 @@ bool RoxMeshInternal::initFromShared()
 
 bool RoxMesh::load(const char* name)
 {
-    RoxMeshInternal::defaultLoadFunction(loadNms);
+    RoxMeshInternal::defaultLoadFunction(loadRms);
 
     if (!m_internal.load(name))
         return false;

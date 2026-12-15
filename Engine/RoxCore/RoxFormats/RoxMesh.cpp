@@ -1,4 +1,16 @@
-//nya-engine (C) nyan.developer@gmail.com released under the MIT license (see LICENSE)
+// Updated By the ROX_ENGINE
+// Copyright (C) 2024 Torox Project
+// Portions Copyright (C) 2013 nyan.developer@gmail.com (nya-engine)
+//
+// This file was modified by the Torox Project.
+//
+// This file incorporates code from the nya-engine project, which is licensed under the MIT License.
+// See the LICENSE-MIT file in the root directory for more information.
+//
+// This file is also part of the Rox-engine, which is licensed under a dual-license system:
+// 1. Free Use License (for non-commercial and commercial use under specific conditions)
+// 2. Commercial License (for use on proprietary platforms)
+// See the LICENSE file in the root directory for the full Rox-engine license terms.
 
 #include "RoxMesh.h"
 #include "RoxMemory/RoxMemoryReader.h"
@@ -7,22 +19,22 @@
 #include <stdio.h>
 #include <stdint.h>
 
-namespace { const char nms_sign[] = { 'n','y','a',' ','m','e','s','h' }; }
+namespace { const char rms_sign[] = { 'r','o','x',' ','m','e','s','h' }; }
 
 namespace RoxFormats
 {
 
-    bool nms::read_chunks_info(const void* data, size_t size)
+    bool Rms::readChunksInfo(const void* data, size_t size)
     {
-        *this = nms();
+        *this = Rms();
 
         if (!data || !size)
             return false;
 
         const char* cdata = (const char*)data;
         const char* const data_end = cdata + size;
-        header h;
-        cdata += read_header(h, data, size);
+        Header h;
+        cdata += readHeader(h, data, size);
         if (cdata == data)
             return false;
 
@@ -30,11 +42,11 @@ namespace RoxFormats
         chunks.resize(h.chunks_count);
         for (size_t i = 0; i < chunks.size(); ++i)
         {
-            cdata += read_chunk_info(chunks[i], cdata, data_end - cdata);
+            cdata += readChunkInfo(chunks[i], cdata, data_end - cdata);
             cdata += chunks[i].size;
             if (cdata > data_end)
             {
-                *this = nms();
+                *this = Rms();
                 return false;
             }
         }
@@ -42,14 +54,14 @@ namespace RoxFormats
         return true;
     }
 
-    size_t nms::read_header(header& out_header, const void* data, size_t size)
+    size_t Rms::readHeader(Header& out_header, const void* data, size_t size)
     {
         out_header.version = out_header.chunks_count = 0;
-        if (size < nms_header_size)
+        if (size < rms_header_size)
             return 0;
 
         RoxMemory::RoxMemoryReader reader(data, size);
-        if (!reader.test(nms_sign, sizeof(nms_sign)))
+        if (!reader.test(rms_sign, sizeof(rms_sign)))
             return 0;
 
         out_header.version = reader.read<uint32_t>();
@@ -61,7 +73,7 @@ namespace RoxFormats
         return reader.getOffset();
     }
 
-    size_t nms::read_chunk_info(chunk_info& out_chunk_info, const void* data, size_t size)
+    size_t Rms::readChunkInfo(ChunkInfo& out_chunk_info, const void* data, size_t size)
     {
         if (size < sizeof(uint32_t) * 2)
             return 0;
@@ -75,16 +87,16 @@ namespace RoxFormats
         return reader.getOffset();
     }
 
-    size_t nms::get_nms_size()
+    size_t Rms::getRmsSize()
     {
-        size_t size = nms_header_size;
+        size_t size = rms_header_size;
         for (size_t i = 0; i < chunks.size(); ++i)
-            size += get_chunk_write_size(chunks[i].size);
+            size += getChunkWriteSize(chunks[i].size);
 
         return size;
     }
 
-    size_t nms::write_to_buf(void* data, size_t size)
+    size_t Rms::writeToBuf(void* data, size_t size)
     {
         if (!data)
             return 0;
@@ -92,37 +104,37 @@ namespace RoxFormats
         char* cdata = (char*)data;
         const char* const data_end = cdata + size;
 
-        header h;
+        Header h;
         h.version = version;
         h.chunks_count = (unsigned int)chunks.size();
-        cdata += write_header_to_buf(h, data, size);
+        cdata += writeHeaderToBuf(h, data, size);
         if (data == cdata)
             return 0;
 
         for (size_t i = 0; i < chunks.size(); ++i)
-            cdata += write_chunk_to_buf(chunks[i], cdata, data_end - cdata);
+            cdata += writeChunkToBuf(chunks[i], cdata, data_end - cdata);
 
         return cdata - (char*)data;
     }
 
-    size_t nms::write_header_to_buf(const header& h, void* to_data, size_t to_size)
+    size_t Rms::writeHeaderToBuf(const Header& h, void* to_data, size_t to_size)
     {
-        if (!to_data || to_size < nms_header_size)
+        if (!to_data || to_size < rms_header_size)
             return 0;
 
         RoxMemory::RoxMemoryWriter writer(to_data, to_size);
-        writer.write(nms_sign, sizeof(nms_sign));
+        writer.write(rms_sign, sizeof(rms_sign));
         writer.writeUint(h.version);
         writer.writeUint(h.chunks_count);
 
         return writer.getOffset();
     }
 
-    size_t nms::get_chunk_write_size(size_t chunk_data_size) { return chunk_data_size + sizeof(uint32_t) * 2; }
+    size_t Rms::getChunkWriteSize(size_t chunk_data_size) { return chunk_data_size + sizeof(uint32_t) * 2; }
 
-    size_t nms::write_chunk_to_buf(const chunk_info& chunk, void* to_data, size_t to_size)
+    size_t Rms::writeChunkToBuf(const ChunkInfo& chunk, void* to_data, size_t to_size)
     {
-        if (!to_data || to_size < get_chunk_write_size(chunk.size))
+        if (!to_data || to_size < getChunkWriteSize(chunk.size))
             return 0;
 
         RoxMemory::RoxMemoryWriter writer(to_data, to_size);
@@ -138,9 +150,9 @@ namespace RoxFormats
         return writer.getOffset();
     }
 
-    size_t nms_mesh_chunk::read_header(const void* data, size_t size, int version)
+    size_t RmsMeshChunk::readHeader(const void* data, size_t size, int version)
     {
-        *this = nms_mesh_chunk();
+        *this = RmsMeshChunk();
 
         if (!data || !size)
             return 0;
@@ -157,18 +169,18 @@ namespace RoxFormats
         elements.resize(reader.read<uchar>());
         for (size_t i = 0; i < elements.size(); ++i)
         {
-            element& e = elements[i];
+            Element& e = elements[i];
 
             e.offset = vertex_stride;
             e.type = reader.read<uchar>();
             e.dimension = reader.read<uchar>();
-            e.data_type = version > 1 ? (vertex_atrib_type)reader.read<uchar>() : float32;
+            e.data_type = version > 1 ? (VertexAttribType)reader.read<uchar>() : float32;
             switch (e.data_type)
             {
             case float16: vertex_stride += e.dimension * 2; break;
             case float32: vertex_stride += e.dimension * 4; break;
             default:
-                *this = nms_mesh_chunk();
+                *this = RmsMeshChunk();
                 return 0;
             };
             e.semantics = reader.readString();
@@ -176,21 +188,21 @@ namespace RoxFormats
 
         if (!vertex_stride)
         {
-            *this = nms_mesh_chunk();
+            *this = RmsMeshChunk();
             return 0;
         }
 
         verts_count = reader.read<uint>();
         if (!reader.checkRemained(verts_count * vertex_stride))
         {
-            *this = nms_mesh_chunk();
+            *this = RmsMeshChunk();
             return 0;
         }
 
         vertices_data = reader.getData();
         if (!reader.skip(verts_count * vertex_stride))
         {
-            *this = nms_mesh_chunk();
+            *this = RmsMeshChunk();
             return 0;
         }
 
@@ -204,14 +216,14 @@ namespace RoxFormats
             indices_count = reader.read<uint>();
             if (!reader.checkRemained(indices_count * index_size))
             {
-                *this = nms_mesh_chunk();
+                *this = RmsMeshChunk();
                 return 0;
             }
 
             indices_data = reader.getData();
             if (!reader.skip(index_size * indices_count))
             {
-                *this = nms_mesh_chunk();
+                *this = RmsMeshChunk();
                 return 0;
             }
             break;
@@ -219,16 +231,16 @@ namespace RoxFormats
         default: return 0;
         }
 
-        this->index_size = (ind_size)index_size;
+        this->index_size = (IndSize)index_size;
 
         lods.resize(reader.read<ushort>());
         for (size_t i = 0; i < lods.size(); ++i)
         {
-            lod& l = lods[i];
+            Lod& l = lods[i];
             l.groups.resize(reader.read<ushort>());
             for (size_t j = 0; j < l.groups.size(); ++j)
             {
-                group& g = l.groups[j];
+                Group& g = l.groups[j];
                 g.name = reader.readString();
 
                 g.aabb_min = reader.read<RoxMath::Vector3>();
@@ -237,14 +249,14 @@ namespace RoxFormats
                 g.material_idx = reader.read<ushort>();
                 g.offset = reader.read<uint>();
                 g.count = reader.read<uint>();
-                g.element_type = version > 1 ? draw_element_type(reader.read<uchar>()) : triangles;
+                g.element_type = version > 1 ? DrawElementType(reader.read<uchar>()) : triangles;
             }
         }
 
         return reader.getOffset();
     }
 
-    size_t nms_mesh_chunk::write_to_buf(void* to_data, size_t to_size) const
+    size_t RmsMeshChunk::writeToBuf(void* to_data, size_t to_size) const
     {
         RoxMemory::RoxMemoryWriter writer(to_data, to_size);
 
@@ -254,7 +266,7 @@ namespace RoxFormats
         writer.writeUbyte((unsigned char)elements.size());
         for (size_t i = 0; i < elements.size(); ++i)
         {
-            const element& e = elements[i];
+            const Element& e = elements[i];
             writer.writeUbyte(e.type);
             writer.writeUbyte(e.dimension);
             writer.writeUbyte(e.data_type);
@@ -273,11 +285,11 @@ namespace RoxFormats
         writer.writeUshort((unsigned short)lods.size());
         for (size_t i = 0; i < lods.size(); ++i)
         {
-            const lod& l = lods[i];
+            const Lod& l = lods[i];
             writer.writeUshort((unsigned short)l.groups.size());
             for (size_t j = 0; j < l.groups.size(); ++j)
             {
-                const group& g = l.groups[j];
+                const Group& g = l.groups[j];
                 writer.writeString(g.name);
 
                 writer.write(g.aabb_min);
@@ -293,9 +305,9 @@ namespace RoxFormats
         return writer.getOffset();
     }
 
-    bool nms_material_chunk::read(const void* data, size_t size, int version)
+    bool RmsMaterialChunk::read(const void* data, size_t size, int version)
     {
-        *this = nms_material_chunk();
+        *this = RmsMaterialChunk();
 
         if (!data || !size)
             return false;
@@ -305,7 +317,7 @@ namespace RoxFormats
         materials.resize(reader.read<uint16_t>());
         for (size_t i = 0; i < materials.size(); ++i)
         {
-            material_info& m = materials[i];
+            MaterialInfo& m = materials[i];
             m.name = reader.readString();
 
             m.textures.resize(reader.read<uint16_t>());
@@ -343,13 +355,13 @@ namespace RoxFormats
         return true;
     }
 
-    size_t nms_material_chunk::write_to_buf(void* to_data, size_t to_size) const
+    size_t RmsMaterialChunk::writeToBuf(void* to_data, size_t to_size) const
     {
         RoxMemory::RoxMemoryWriter writer(to_data, to_size);
         writer.writeUshort((unsigned short)materials.size());
         for (size_t i = 0; i < materials.size(); ++i)
         {
-            const material_info& m = materials[i];
+            const MaterialInfo& m = materials[i];
             writer.writeString(m.name);
 
             writer.writeUshort((unsigned short)m.textures.size());
@@ -387,7 +399,7 @@ namespace RoxFormats
         return writer.getOffset();
     }
 
-    template<typename t> t& add_param(const char* name, std::vector<t>& array, bool unique)
+    template<typename t> t& addParam(const char* name, std::vector<t>& array, bool unique)
     {
         if (unique)
         {
@@ -401,28 +413,28 @@ namespace RoxFormats
         return array.back();
     }
 
-    void nms_material_chunk::material_info::add_texture_info(const char* semantics, const char* filename, bool unique)
+    void RmsMaterialChunk::MaterialInfo::addTextureInfo(const char* semantics, const char* filename, bool unique)
     {
         if (semantics && filename)
-            add_param(semantics, textures, unique).filename.assign(filename);
+            addParam(semantics, textures, unique).filename.assign(filename);
     }
 
-    void nms_material_chunk::material_info::add_string_param(const char* name, const char* value, bool unique)
+    void RmsMaterialChunk::MaterialInfo::addStringParam(const char* name, const char* value, bool unique)
     {
-        if (name && value) add_param(name, strings, unique).value.assign(value);
+        if (name && value) addParam(name, strings, unique).value.assign(value);
     }
 
-    void nms_material_chunk::material_info::add_vector_param(const char* name, const RoxMath::Vector4& value, bool unique)
+    void RmsMaterialChunk::MaterialInfo::addVectorParam(const char* name, const RoxMath::Vector4& value, bool unique)
     {
-        if (name) add_param(name, vectors, unique).value = value;
+        if (name) addParam(name, vectors, unique).value = value;
     }
 
-    void nms_material_chunk::material_info::add_int_param(const char* name, int value, bool unique)
+    void RmsMaterialChunk::MaterialInfo::addIntParam(const char* name, int value, bool unique)
     {
-        if (name) add_param(name, ints, unique).value = value;
+        if (name) addParam(name, ints, unique).value = value;
     }
 
-    void nms_skeleton_chunk::sort()
+    void RmsSkeletonChunk::sort()
     {
         for (int i = 0; i<int(bones.size()); ++i)
         {
@@ -449,7 +461,7 @@ namespace RoxFormats
         }
     }
 
-    int nms_skeleton_chunk::get_bone_idx(const char* name) const
+    int RmsSkeletonChunk::getBoneIdx(const char* name) const
     {
         if (!name)
             return -1;
@@ -463,10 +475,10 @@ namespace RoxFormats
         return -1;
     }
 
-    nms_skeleton_chunk::bone& nms_skeleton_chunk::add_bone(const char* name)
+    RmsSkeletonChunk::Bone& RmsSkeletonChunk::addBone(const char* name)
     {
         if (!name)
-            return RoxMemory::invalidObject<bone>();
+            return RoxMemory::invalidObject<Bone>();
 
         for (size_t i = 0; i < bones.size(); ++i)
         {
@@ -479,9 +491,9 @@ namespace RoxFormats
         return bones.back();
     }
 
-    bool nms_skeleton_chunk::read(const void* data, size_t size, int version)
+    bool RmsSkeletonChunk::read(const void* data, size_t size, int version)
     {
-        *this = nms_skeleton_chunk();
+        *this = RmsSkeletonChunk();
 
         if (!data || !size)
             return false;
@@ -491,7 +503,7 @@ namespace RoxFormats
         bones.resize(reader.read<int32_t>());
         for (size_t i = 0; i < bones.size(); ++i)
         {
-            bone& b = bones[i];
+            Bone& b = bones[i];
             b.name = reader.readString();
             b.rot = reader.read<RoxMath::Quaternion>();
             b.pos = reader.read<RoxMath::Vector3>();
@@ -501,13 +513,13 @@ namespace RoxFormats
         return true;
     }
 
-    size_t nms_skeleton_chunk::write_to_buf(void* to_data, size_t to_size) const
+    size_t RmsSkeletonChunk::writeToBuf(void* to_data, size_t to_size) const
     {
         RoxMemory::RoxMemoryWriter writer(to_data, to_size);
         writer.writeUint((unsigned int)bones.size());
         for (size_t i = 0; i < bones.size(); ++i)
         {
-            const bone& b = bones[i];
+            const Bone& b = bones[i];
             writer.writeString(b.name);
             writer.write(b.rot);
             writer.write(b.pos);
@@ -517,19 +529,19 @@ namespace RoxFormats
         return writer.getOffset();
     }
 
-    void nms_general_chunk::object::add_string_param(const char* name, const char* value, bool unique)
+    void RmsGeneralChunk::Object::addStringParam(const char* name, const char* value, bool unique)
     {
-        if (name && value) add_param(name, strings, unique).value.assign(value);
+        if (name && value) addParam(name, strings, unique).value.assign(value);
     }
 
-    void nms_general_chunk::object::add_vector_param(const char* name, const RoxMath::Vector4& value, bool unique)
+    void RmsGeneralChunk::Object::addVectorParam(const char* name, const RoxMath::Vector4& value, bool unique)
     {
-        if (name) add_param(name, vectors, unique).value = value;
+        if (name) addParam(name, vectors, unique).value = value;
     }
 
-    bool nms_general_chunk::read(const void* data, size_t size, int version)
+    bool RmsGeneralChunk::read(const void* data, size_t size, int version)
     {
-        *this = nms_general_chunk();
+        *this = RmsGeneralChunk();
 
         if (!data || !size)
             return false;
@@ -539,7 +551,7 @@ namespace RoxFormats
         objects.resize(reader.read<uint16_t>());
         for (size_t i = 0; i < objects.size(); ++i)
         {
-            object& o = objects[i];
+            Object& o = objects[i];
             o.name = reader.readString();
             o.type = reader.readString();
 
@@ -564,13 +576,13 @@ namespace RoxFormats
         return true;
     }
 
-    size_t nms_general_chunk::write_to_buf(void* to_data, size_t to_size) const
+    size_t RmsGeneralChunk::writeToBuf(void* to_data, size_t to_size) const
     {
         RoxMemory::RoxMemoryWriter writer(to_data, to_size);
         writer.writeUshort((unsigned short)objects.size());
         for (size_t i = 0; i < objects.size(); ++i)
         {
-            const object& o = objects[i];
+            const Object& o = objects[i];
             writer.writeString(o.name);
             writer.writeString(o.type);
 

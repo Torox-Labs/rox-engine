@@ -341,11 +341,11 @@ bool RoxTexture::readMeta(SharedTexture& res, ResourceData& data)
 
     for (int i = 0; i < (int)m.values.size(); ++i)
     {
-        if (m.values[i].first == "rox_wrap_s" || m.values[i].first == "nya_wrap_s")
+        if (m.values[i].first == "rox_wrap_s")
             s = getWrap(m.values[i].second), set_wrap = true;
-        else if (m.values[i].first == "rox_wrap_t" || m.values[i].first == "nya_wrap_t")
+        else if (m.values[i].first == "rox_wrap_t")
             t = getWrap(m.values[i].second), set_wrap = true;
-        else if (m.values[i].first == "rox_aniso" || m.values[i].first == "nya_aniso")
+        else if (m.values[i].first == "rox_aniso")
         {
             const int aniso = atoi(m.values[i].second.c_str());
             res.tex.setAniso(aniso > 0 ? aniso : 0);

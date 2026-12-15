@@ -20,7 +20,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace { const char ran_sign[] = { 'n','y','a',' ','a','n','i','m' }; }
+namespace { const char ran_sign[] = { 'r','o','x',' ','a','n','i','m' }; }
 
 namespace RoxFormats
 {
@@ -105,7 +105,7 @@ namespace RoxFormats
 
         RoxMemory::RoxMemoryReader reader(data, size);
 
-        if (!reader.test(ran_sign, std::strlen(ran_sign)))
+        if (!reader.test(ran_sign, sizeof(ran_sign)))
             return false;
 
         version = reader.read<uint32_t>();
@@ -122,7 +122,7 @@ namespace RoxFormats
     std::size_t RoxAnim::write(void* data, std::size_t size) const
     {
         RoxMemory::RoxMemoryWriter writer(data, size);
-        writer.write(ran_sign, std::strlen(ran_sign));
+        writer.write(ran_sign, sizeof(ran_sign));
         writer.writeUint(version);
 
         writeCurves(posVec3LinearCurves, writer);

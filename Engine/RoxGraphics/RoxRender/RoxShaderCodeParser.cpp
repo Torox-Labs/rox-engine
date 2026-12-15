@@ -117,9 +117,8 @@ namespace RoxRender
 			const char *types[] = {"Texture2D", "TextureCube"};
 
 			char buf[512];
-			// TODO: CONVERTED FROM _nya_ to _rox_
-			printf(buf, "%s %s: register(t%d); SamplerState %s_nya_st: register(s%d);\n",
-				   types[v.type - TYPE_SAMPLER2D], v.name.c_str(), samplers_count, v.name.c_str(), samplers_count);
+			std::snprintf(buf, sizeof(buf), "%s %s: register(t%d); SamplerState %s%sst: register(s%d);\n",
+				   types[v.type - TYPE_SAMPLER2D], v.name.c_str(), samplers_count, v.name.c_str(), m_replace_str.c_str(), samplers_count);
 			prefix.append(buf);
 			++samplers_count;
 		}
@@ -153,11 +152,11 @@ namespace RoxRender
 			if (v.type == TYPE_INVALID)
 				return false;
 
-			if (v.type - 1 >= sizeof(type_names) / sizeof(type_names[0]))
+			if (v.type < 0 || static_cast<size_t>(v.type) >= sizeof(type_names) / sizeof(type_names[0]))
 				continue;
 
 			char buf[255];
-			printf(buf, "%s %s:TEXCOORD%d;", type_names[v.type], m_varying[i].name.c_str(), idx);
+			std::snprintf(buf, sizeof(buf), "%s %s:TEXCOORD%d;", type_names[v.type], m_varying[i].name.c_str(), idx);
 			prefix.append(buf);
 			idx += typeRegsize(v.type);
 		}
@@ -187,7 +186,7 @@ namespace RoxRender
 					return false;
 				}
 
-				if (v.type - 1 >= sizeof(type_names) / sizeof(type_names[0]))
+				if (v.type < 0 || static_cast<size_t>(v.type) >= sizeof(type_names) / sizeof(type_names[0]))
 					continue;
 
 				prefix.append("static " + std::string(type_names[v.type]) + " " + m_varying[i].name + ";");
@@ -222,7 +221,7 @@ namespace RoxRender
 					else
 					{
 						char buf[255];
-						printf(buf, "float4 %s:TEXCOORD%d;", a.name.c_str(), idx);
+						std::snprintf(buf, sizeof(buf), "float4 %s:TEXCOORD%d;", a.name.c_str(), idx);
 						prefix.append(buf);
 						idx += typeRegsize(a.type);
 					}
@@ -253,7 +252,7 @@ namespace RoxRender
 				if (v.type == TYPE_INVALID)
 					return false;
 
-				if (v.type - 1 >= sizeof(type_names) / sizeof(type_names[0]))
+				if (v.type < 0 || static_cast<size_t>(v.type) >= sizeof(type_names) / sizeof(type_names[0]))
 					continue;
 
 				prefix.append("static " + std::string(type_names[v.type]) + " " + m_varying[i].name + ";");
@@ -282,14 +281,14 @@ namespace RoxRender
 				if (v.type == TYPE_INVALID)
 					return false;
 
-				if (v.type - 1 >= sizeof(type_names) / sizeof(type_names[0]))
+				if (v.type < 0 || static_cast<size_t>(v.type) >= sizeof(type_names) / sizeof(type_names[0]))
 					continue;
 
 				prefix.append(type_names[v.type]), prefix.append(" " + v.name);
 				if (v.array_size > 1)
 				{
 					char buf[255];
-					printf(buf, "[%d];", v.array_size);
+					std::snprintf(buf, sizeof(buf), "[%d];", v.array_size);
 					prefix.append(buf);
 				}
 				else
@@ -362,7 +361,7 @@ namespace RoxRender
 				if (v.array_size > 1)
 				{
 					char buf[255];
-					printf(buf, "[%d];", v.array_size);
+					std::snprintf(buf, sizeof(buf), "[%d];", v.array_size);
 					prefix.append(buf);
 				}
 				else
@@ -393,7 +392,7 @@ namespace RoxRender
 					return false;
 				}
 
-				if (v.type - 1 >= sizeof(type_names) / sizeof(type_names[0]))
+				if (v.type < 0 || static_cast<size_t>(v.type) >= sizeof(type_names) / sizeof(type_names[0]))
 					continue;
 
 				prefix.append(std::string(type_names[v.type]) + ' ' + m_varying[i].name + ';');
@@ -432,9 +431,9 @@ namespace RoxRender
 			const char *types[] = {"texture2d<float>", "texturecube<float>"};
 
 			char buf[64];
-			printf(buf, "[[texture(%d)]]", samplers_count);
+			std::snprintf(buf, sizeof(buf), "[[texture(%d)]]", samplers_count);
 			args.add(types[v.type - TYPE_SAMPLER2D], v.name, buf);
-			printf(buf, "[[sampler(%d)]]", samplers_count);
+			std::snprintf(buf, sizeof(buf), "[[sampler(%d)]]", samplers_count);
 			args.add("sampler", v.name + m_replace_str + "st", buf);
 
 			++samplers_count;
@@ -502,7 +501,7 @@ namespace RoxRender
 				else
 				{
 					char buf[255];
-					printf(buf, "float4 %s[[attribute(%d)]];", a.name.c_str(), a.idx + 3);
+					std::snprintf(buf, sizeof(buf), "float4 %s[[attribute(%d)]];", a.name.c_str(), a.idx + 3);
 					prefix.append(buf);
 				}
 			}
@@ -811,7 +810,7 @@ namespace RoxRender
 				prefix.append(t + (" " + m_replace_str) + f + "(");
 				for (int k = 0; k < functions_args[i]; ++k)
 				{
-					printf(buf, "%s%s a%d", k == 0 ? "" : ",", t, k);
+					std::snprintf(buf, sizeof(buf), "%s%s a%d", k == 0 ? "" : ",", t, k);
 					prefix.append(buf);
 				}
 
@@ -822,7 +821,7 @@ namespace RoxRender
 					prefix.append(std::string(k == 0 ? "" : ",") + f + "(");
 					for (int l = 0; l < functions_args[i]; ++l)
 					{
-						printf(buf, "%sa%d%s", l == 0 ? "" : ",", l, j == 0 ? "" : components[k]);
+						std::snprintf(buf, sizeof(buf), "%sa%d%s", l == 0 ? "" : ",", l, j == 0 ? "" : components[k]);
 						prefix.append(buf);
 					}
 					prefix.append(")");

@@ -67,7 +67,7 @@ public:
     RoxAnimation(const char* name) { *this = RoxAnimation(); load(name); }
 
 public:
-    static bool loadNan(SharedAnimation& res, ResourceData& data, const char* name);
+    static bool loadRan(SharedAnimation& res, ResourceData& data, const char* name);
 
 private:
     bool m_looped;
