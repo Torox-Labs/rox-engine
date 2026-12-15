@@ -77,7 +77,7 @@ namespace RoxRender
             {
                 const RoxShaderCodeParser::Variable& v = p.getUniform(i);
                 if (v.type == RoxShaderCodeParser::TYPE_MATRIX4 &&
-                    (v.name == "_nya_ModelViewMatrix" || v.name == "_nya_ProjectionMatrix" || v.name == "_nya_ModelViewProjectionMatrix"))
+                    (v.name == "_rox_ModelViewMatrix" || v.name == "_rox_ProjectionMatrix" || v.name == "_rox_ModelViewProjectionMatrix"))
                     continue;
 
                 bool found = false;

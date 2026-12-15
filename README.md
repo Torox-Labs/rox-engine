@@ -177,6 +177,7 @@ rox-engine/
 │   ├── RoxCore/            # App/window, logger, math, memory, input, resources, formats, system
 │   └── RoxGraphics/        # RoxRender (OpenGL renderer) and RoxScene (scene graph)
 ├── docs/                   # Images and documentation assets
+├── tools/                  # Asset pipeline scripts (.rms/.ran/.rsh exporters, OBJ converter, shader compiler)
 ├── LICENSE.md
 └── README.md
 ```

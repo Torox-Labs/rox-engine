@@ -170,6 +170,7 @@ public:
     ~RoxShader() { unload(); }
 
 public:
+    static bool loadRsh(SharedShader& res, ResourceData& data, const char* name);
     static bool loadRoxShader(SharedShader& res, ResourceData& data, const char* name);
 
 public:

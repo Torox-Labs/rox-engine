@@ -1,0 +1,17 @@
+schema_version = "1.0.0"
+
+id = "blender_rms_exporter"
+version = "1.0.0"
+name = "Rox-Engine Mesh Exporter (.rms)"
+tagline = "Export Blender scenes and meshes to Rox-Engine .rms format"
+maintainer = "Torox Project <support@torox.org>"
+type = "add-on"
+
+website = "https://github.com/Torox-Labs/rox-engine"
+tags = ["Import-Export"]
+
+blender_version_min = "4.2.0"
+
+license = [
+    "SPDX:MIT",
+]

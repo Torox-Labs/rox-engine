@@ -1,4 +1,16 @@
-//nya-engine (C) nyan.developer@gmail.com released under the MIT license (see LICENSE)
+// Updated By the ROX_ENGINE
+// Copyright (C) 2024 Torox Project
+// Portions Copyright (C) 2013 nyan.developer@gmail.com (nya-engine)
+//
+// This file was modified by the Torox Project.
+//
+// This file incorporates code from the nya-engine project, which is licensed under the MIT License.
+// See the LICENSE-MIT file in the root directory for more information.
+//
+// This file is also part of the Rox-engine, which is licensed under a dual-license system:
+// 1. Free Use License (for non-commercial and commercial use under specific conditions)
+// 2. Commercial License (for use on proprietary platforms)
+// See the LICENSE file in the root directory for the full Rox-engine license terms.
 
 #pragma once
 
@@ -12,18 +24,18 @@
 namespace RoxFormats
 {
 
-    struct nms
+    struct Rms
     {
         unsigned int version;
 
-        struct chunk_info
+        struct ChunkInfo
         {
             unsigned int type;
             unsigned int size;
             const void* data;
         };
 
-        enum section_type
+        enum SectionType
         {
             mesh_data,
             skeleton,
@@ -31,47 +43,47 @@ namespace RoxFormats
             general
         };
 
-        std::vector<chunk_info> chunks;
+        std::vector<ChunkInfo> chunks;
 
-        nms() : version(0) {}
-
-    public:
-        bool read_chunks_info(const void* data, size_t size);
+        Rms() : version(0) {}
 
     public:
-        struct header
+        bool readChunksInfo(const void* data, size_t size);
+
+    public:
+        struct Header
         {
             unsigned int version;
             unsigned int chunks_count;
         };
 
-        static size_t read_header(header& out_header, const void* data, size_t size = nms_header_size);
-        static size_t read_chunk_info(chunk_info& out_chunk_info, const void* data, size_t size);
+        static size_t readHeader(Header& out_header, const void* data, size_t size = rms_header_size);
+        static size_t readChunkInfo(ChunkInfo& out_chunk_info, const void* data, size_t size);
 
     public:
-        size_t get_nms_size();
-        size_t write_to_buf(void* to_data, size_t to_size); //to_size=get_nms_size()
+        size_t getRmsSize();
+        size_t writeToBuf(void* to_data, size_t to_size); //to_size=getRmsSize()
 
     public:
-        static size_t write_header_to_buf(unsigned int chunks_count, void* to_data, size_t to_size = nms_header_size)
+        static size_t writeHeaderToBuf(unsigned int chunks_count, void* to_data, size_t to_size = rms_header_size)
         {
-            header h; h.version = latest_version, h.chunks_count = chunks_count;
-            return write_header_to_buf(h, to_data, to_size);
+            Header h; h.version = latest_version, h.chunks_count = chunks_count;
+            return writeHeaderToBuf(h, to_data, to_size);
         }
 
-        static size_t write_header_to_buf(const header& h, void* to_data, size_t to_size = nms_header_size);
+        static size_t writeHeaderToBuf(const Header& h, void* to_data, size_t to_size = rms_header_size);
 
-        static size_t get_chunk_write_size(size_t chunk_data_size);
-        static size_t write_chunk_to_buf(const chunk_info& chunk, void* to_data, size_t to_size); //to_size=get_chunk_size()
+        static size_t getChunkWriteSize(size_t chunk_data_size);
+        static size_t writeChunkToBuf(const ChunkInfo& chunk, void* to_data, size_t to_size); //to_size=getChunkWriteSize()
 
     public:
-        const static size_t nms_header_size = 16;
+        const static size_t rms_header_size = 16;
         const static unsigned int latest_version = 2;
     };
 
-    struct nms_mesh_chunk
+    struct RmsMeshChunk
     {
-        enum el_type
+        enum ElType
         {
             pos,
             normal,
@@ -79,32 +91,32 @@ namespace RoxFormats
             tc0 = 100
         };
 
-        enum vertex_atrib_type
+        enum VertexAttribType
         {
             float16,
             float32,
             uint8
         };
 
-        enum ind_size
+        enum IndSize
         {
             no_indices = 0,
             index2b = 2,
             index4b = 4
         };
 
-        struct element
+        struct Element
         {
             unsigned int type;
             unsigned int dimension;
             unsigned int offset;
-            vertex_atrib_type data_type;
+            VertexAttribType data_type;
             std::string semantics;
 
-            element() : type(0), dimension(0), offset(0), data_type(float32) {}
+            Element() : type(0), dimension(0), offset(0), data_type(float32) {}
         };
 
-        enum draw_element_type
+        enum DrawElementType
         {
             triangles,
             triangle_strip,
@@ -113,7 +125,7 @@ namespace RoxFormats
             line_strip
         };
 
-        struct group
+        struct Group
         {
             RoxMath::Vector3 aabb_min;
             RoxMath::Vector3 aabb_max;
@@ -122,152 +134,152 @@ namespace RoxFormats
             unsigned int material_idx;
             unsigned int offset;
             unsigned int count;
-            draw_element_type element_type;
+            DrawElementType element_type;
 
-            group() : material_idx(0), offset(0), count(0), element_type(triangles) {}
+            Group() : material_idx(0), offset(0), count(0), element_type(triangles) {}
         };
 
-        struct lod { std::vector<group> groups; };
+        struct Lod { std::vector<Group> groups; };
 
         RoxMath::Vector3 aabb_min;
         RoxMath::Vector3 aabb_max;
 
-        std::vector<element> elements;
+        std::vector<Element> elements;
         unsigned int verts_count;
         unsigned int vertex_stride;
         const void* vertices_data;
 
-        ind_size index_size;
+        IndSize index_size;
         unsigned int indices_count;
         const void* indices_data;
 
-        std::vector<lod> lods;
+        std::vector<Lod> lods;
 
     public:
-        nms_mesh_chunk() : verts_count(0), vertex_stride(0), vertices_data(0),
+        RmsMeshChunk() : verts_count(0), vertex_stride(0), vertices_data(0),
             index_size(no_indices), indices_count(0), indices_data(0) {
         }
     public:
-        size_t read_header(const void* data, size_t size, int version); //0 if invalid
+        size_t readHeader(const void* data, size_t size, int version); //0 if invalid
 
     public:
-        size_t get_chunk_size() const { return write_to_buf(0, 0); }
-        size_t write_to_buf(void* to_data, size_t to_size) const;
+        size_t getChunkSize() const { return writeToBuf(0, 0); }
+        size_t writeToBuf(void* to_data, size_t to_size) const;
     };
 
-    struct nms_material_chunk
+    struct RmsMaterialChunk
     {
-        struct texture_info
+        struct TextureInfo
         {
             std::string semantics;
             std::string filename;
         };
 
-        struct string_param
+        struct StringParam
         {
             std::string name;
             std::string value;
         };
 
-        struct vector_param
+        struct VectorParam
         {
             std::string name;
             RoxMath::Vector4 value;
         };
 
-        struct int_param
+        struct IntParam
         {
             std::string name;
             int value;
 
-            int_param() : value(0) {}
+            IntParam() : value(0) {}
         };
 
-        struct material_info
+        struct MaterialInfo
         {
             std::string name;
-            std::vector<texture_info> textures;
-            std::vector<string_param> strings;
-            std::vector<vector_param> vectors;
-            std::vector<int_param> ints;
+            std::vector<TextureInfo> textures;
+            std::vector<StringParam> strings;
+            std::vector<VectorParam> vectors;
+            std::vector<IntParam> ints;
 
         public:
-            void add_texture_info(const char* semantics, const char* filename, bool unique = true);
-            void add_string_param(const char* name, const char* value, bool unique = true);
-            void add_vector_param(const char* name, const RoxMath::Vector4& value, bool unique = true);
-            void add_int_param(const char* name, int value, bool unique = true);
+            void addTextureInfo(const char* semantics, const char* filename, bool unique = true);
+            void addStringParam(const char* name, const char* value, bool unique = true);
+            void addVectorParam(const char* name, const RoxMath::Vector4& value, bool unique = true);
+            void addIntParam(const char* name, int value, bool unique = true);
         };
 
-        std::vector<material_info> materials;
+        std::vector<MaterialInfo> materials;
 
     public:
         bool read(const void* data, size_t size, int version);
 
     public:
-        size_t get_chunk_size() const { return write_to_buf(0, 0); }
-        size_t write_to_buf(void* to_data, size_t to_size) const;
+        size_t getChunkSize() const { return writeToBuf(0, 0); }
+        size_t writeToBuf(void* to_data, size_t to_size) const;
     };
 
-    struct nms_skeleton_chunk
+    struct RmsSkeletonChunk
     {
-        struct bone
+        struct Bone
         {
             std::string name;
             RoxMath::Quaternion rot;
             RoxMath::Vector3 pos;
             int parent;
 
-            bone() : parent(-1) {}
+            Bone() : parent(-1) {}
         };
 
-        std::vector<bone> bones;
+        std::vector<Bone> bones;
 
     public:
         void sort();
-        int get_bone_idx(const char* name) const;
-        bone& add_bone(const char* name);
+        int getBoneIdx(const char* name) const;
+        Bone& addBone(const char* name);
 
     public:
         bool read(const void* data, size_t size, int version);
 
     public:
-        size_t get_chunk_size() const { return write_to_buf(0, 0); }
-        size_t write_to_buf(void* to_data, size_t to_size) const;
+        size_t getChunkSize() const { return writeToBuf(0, 0); }
+        size_t writeToBuf(void* to_data, size_t to_size) const;
     };
 
-    struct nms_general_chunk
+    struct RmsGeneralChunk
     {
-        struct string_param
+        struct StringParam
         {
             std::string name;
             std::string value;
         };
 
-        struct vector_param
+        struct VectorParam
         {
             std::string name;
             RoxMath::Vector4 value;
         };
 
-        struct object
+        struct Object
         {
             std::string name;
             std::string type;
-            std::vector<string_param> strings;
-            std::vector<vector_param> vectors;
+            std::vector<StringParam> strings;
+            std::vector<VectorParam> vectors;
 
-            void add_string_param(const char* name, const char* value, bool unique = true);
-            void add_vector_param(const char* name, const RoxMath::Vector4& value, bool unique = true);
+            void addStringParam(const char* name, const char* value, bool unique = true);
+            void addVectorParam(const char* name, const RoxMath::Vector4& value, bool unique = true);
         };
 
-        std::vector<object> objects;
+        std::vector<Object> objects;
 
     public:
         bool read(const void* data, size_t size, int version);
 
     public:
-        size_t get_chunk_size() const { return write_to_buf(0, 0); }
-        size_t write_to_buf(void* to_data, size_t to_size) const;
+        size_t getChunkSize() const { return writeToBuf(0, 0); }
+        size_t writeToBuf(void* to_data, size_t to_size) const;
     };
 
 }

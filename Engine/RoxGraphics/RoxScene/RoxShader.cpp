@@ -261,22 +261,11 @@ bool loadRoxShaderInternal(SharedShader& res, ShaderDescription& desc, ResourceD
                 return false;
             }
 
-            //compatibility crutch
-            if (std::strcmp(semantics, "nya camera position") == 0)
-                semantics = "nya camera pos";
-            else if (std::strcmp(semantics, "nya camera rotation") == 0)
-                semantics = "nya camera rot";
-            else if (std::strcmp(semantics, "rox camera position") == 0)
+            if (std::strcmp(semantics, "rox camera position") == 0)
                 semantics = "rox camera pos";
             else if (std::strcmp(semantics, "rox camera rotation") == 0)
                 semantics = "rox camera rot";
 
-            const char* nya_predefined_semantics[] = {
-                "nya camera pos", "nya camera rot", "nya camera dir",
-                "nya bones pos", "nya bones pos transform", "nya bones rot", "nya bones rot transform",
-                "nya bones pos texture", "nya bones pos transform texture", "nya bones rot texture",
-                "nya viewport", "nya model pos", "nya model rot", "nya model scale"
-            };
             const char* rox_predefined_semantics[] = {
                 "rox camera pos", "rox camera rot", "rox camera dir",
                 "rox bones pos", "rox bones pos transform", "rox bones rot", "rox bones rot transform",
@@ -284,15 +273,12 @@ bool loadRoxShaderInternal(SharedShader& res, ShaderDescription& desc, ResourceD
                 "rox viewport", "rox model pos", "rox model rot", "rox model scale"
             };
 
-            static_assert(sizeof(nya_predefined_semantics) / sizeof(nya_predefined_semantics[0]) == SharedShader::PREDEFINES_COUNT,
-                          "predefined semantics count mismatch");
             static_assert(sizeof(rox_predefined_semantics) / sizeof(rox_predefined_semantics[0]) == SharedShader::PREDEFINES_COUNT,
                           "rox predefined semantics count mismatch");
 
             for (int i = 0; i < SharedShader::PREDEFINES_COUNT; ++i)
             {
-                if (std::strcmp(semantics, nya_predefined_semantics[i]) == 0 ||
-                    std::strcmp(semantics, rox_predefined_semantics[i]) == 0)
+                if (std::strcmp(semantics, rox_predefined_semantics[i]) == 0)
                 {
                     desc.predefines[i].name = pname;
                     desc.predefines[i].transform = transformFromString(parser.getSectionOption(section_idx));
@@ -433,15 +419,20 @@ bool loadRoxShaderInternal(SharedShader& res, ShaderDescription& desc, ResourceD
     return true;
 }
 
-bool RoxShader::loadRoxShader(SharedShader& res, ResourceData& data, const char* name)
+bool RoxShader::loadRsh(SharedShader& res, ResourceData& data, const char* name)
 {
     ShaderDescription desc;
     return loadRoxShaderInternal(res, desc, data, name, false);
 }
 
+bool RoxShader::loadRoxShader(SharedShader& res, ResourceData& data, const char* name)
+{
+    return loadRsh(res, data, name);
+}
+
 bool RoxShader::load(const char* name)
 {
-    RoxShaderInternal::defaultLoadFunction(loadRoxShader);
+    RoxShaderInternal::defaultLoadFunction(loadRsh);
     m_internal.resetSkeleton();
     return m_internal.load(name);
 }
