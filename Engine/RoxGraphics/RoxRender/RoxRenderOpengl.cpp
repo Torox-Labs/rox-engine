@@ -21,6 +21,7 @@
 #include "RoxLogger/RoxWarning.h"
 
 #include <cstring>
+#include <limits>
 
 namespace RoxRender
 {
@@ -79,6 +80,10 @@ namespace RoxRender
 			struct uniform : public RoxShader::Uniform
 			{
 				int handler, cache_idx;
+
+				uniform(): handler(-1), cache_idx(-1)
+				{
+				}
 			};
 
 			std::vector<uniform> uniforms;
@@ -151,6 +156,9 @@ namespace RoxRender
 
 			// Create Shader
 			GLuint shader = glCreateShader(shader_type);
+			if (!shader)
+				return 0;
+
 			glShaderSource(shader, 1, &src, 0);
 			glCompileShader(shader);
 
@@ -173,6 +181,7 @@ namespace RoxRender
 					log() << "Error: " << log_info.c_str() << "\n";
 				}
 
+				glDeleteShader(shader);
 				return 0;
 			}
 
@@ -183,6 +192,9 @@ namespace RoxRender
 
 	int RoxRenderOpengl::createShader(const char* vertex_code, const char* fragment_code)
 	{
+		if (!vertex_code || !fragment_code)
+			return -1;
+
 		const int idx = shaders.add();
 		ShaderObj& shdr = shaders.get(idx);
 
@@ -194,7 +206,7 @@ namespace RoxRender
 			return -1;
 		}
 
-		if(RoxShader::isBinaryShaderCachingEnabled())
+		if (RoxShader::isBinaryShaderCachingEnabled() && glProgramParameteri)
 			glProgramParameteri(shdr.program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
 
 		std::vector<std::string> fragment_vars;
@@ -365,13 +377,26 @@ namespace RoxRender
 
 	RoxRenderOpengl::uint RoxRenderOpengl::getUniformsCount(int shdr)
 	{
-		return (int)shaders.get(shdr).uniforms.size();
+		if (!shaders.isValid(shdr))
+			return 0;
+		return static_cast<uint>(shaders.get(shdr).uniforms.size());
 	}
 
-	RoxShader::Uniform RoxRenderOpengl::getUniform(int shader, int idx) { return shaders.get(shader).uniforms[idx]; }
+	RoxShader::Uniform RoxRenderOpengl::getUniform(int shader, int idx)
+	{
+		if (!shaders.isValid(shader))
+			return RoxShader::Uniform();
+		const ShaderObj& s = shaders.get(shader);
+		if (idx < 0 || idx >= (int)s.uniforms.size())
+			return RoxShader::Uniform();
+		return s.uniforms[idx];
+	}
 
 	void RoxRenderOpengl::removeShader(int shader)
 	{
+		if (!shaders.isValid(shader))
+			return;
+
 		if (applied_state.shader == shader)
 		{
 			glUseProgram(0);
@@ -385,27 +410,55 @@ namespace RoxRender
 
 	void RoxRenderOpengl::setUniform(int shader, int idx, const float* buf, uint count)
 	{
-		ShaderObj& s = shaders.get(shader);
-
-		float* cache = &s.uniform_cache[s.uniforms[idx].cache_idx];
-		if (memcmp(cache, buf, count * sizeof(float)) == 0)
+		if (!buf || count == 0 || !shaders.isValid(shader))
 			return;
-		memcpy(cache, buf, count * sizeof(float));
+
+		ShaderObj& s = shaders.get(shader);
+		if (idx < 0 || idx >= (int)s.uniforms.size())
+			return;
+
+		const ShaderObj::uniform& u = s.uniforms[idx];
+		uint elem_floats = 0;
+		switch (u.type)
+		{
+		case RoxShader::UNIFORM_MAT4: elem_floats = 16; break;
+		case RoxShader::UNIFORM_VEC4: elem_floats = 4; break;
+		case RoxShader::UNIFORM_VEC3: elem_floats = 3; break;
+		case RoxShader::UNIFORM_VEC2: elem_floats = 2; break;
+		case RoxShader::UNIFORM_FLOAT: elem_floats = 1; break;
+		default: return;
+		}
+
+		if (u.handler < 0 || u.cache_idx < 0)
+			return;
+
+		const size_t max_floats = static_cast<size_t>(u.array_size) * static_cast<size_t>(elem_floats);
+		const size_t cache_idx = static_cast<size_t>(u.cache_idx);
+		if (count < elem_floats || static_cast<size_t>(count) > max_floats ||
+			cache_idx > s.uniform_cache.size() ||
+			static_cast<size_t>(count) > s.uniform_cache.size() - cache_idx)
+			return;
+
+		float* cache = &s.uniform_cache[cache_idx];
+		if (memcmp(cache, buf, static_cast<size_t>(count) * sizeof(float)) == 0)
+			return;
+		memcpy(cache, buf, static_cast<size_t>(count) * sizeof(float));
 
 		setShader(shader);
 
-		const int handler = s.uniforms[idx].handler;
-		switch (s.uniforms[idx].type)
+		const int handler = u.handler;
+		const GLsizei elem_count = static_cast<GLsizei>(count / elem_floats);
+		switch (u.type)
 		{
-		case RoxShader::UNIFORM_MAT4: glUniformMatrix4fv(handler, count / 16, false, buf);
+		case RoxShader::UNIFORM_MAT4: glUniformMatrix4fv(handler, elem_count, false, buf);
 			break;
-		case RoxShader::UNIFORM_VEC4: glUniform4fv(handler, count / 4, buf);
+		case RoxShader::UNIFORM_VEC4: glUniform4fv(handler, elem_count, buf);
 			break;
-		case RoxShader::UNIFORM_VEC3: glUniform3fv(handler, count / 3, buf);
+		case RoxShader::UNIFORM_VEC3: glUniform3fv(handler, elem_count, buf);
 			break;
-		case RoxShader::UNIFORM_VEC2: glUniform2fv(handler, count / 2, buf);
+		case RoxShader::UNIFORM_VEC2: glUniform2fv(handler, elem_count, buf);
 			break;
-		case RoxShader::UNIFORM_FLOAT: glUniform1fv(handler, count, buf);
+		case RoxShader::UNIFORM_FLOAT: glUniform1fv(handler, elem_count, buf);
 			break;
 		default: break;
 		}
@@ -417,7 +470,7 @@ namespace RoxRender
 
 	namespace
 	{
-		int active_transform_feedback = 0;
+		int active_transform_feedback = -1;
 
 		int getGLElementType(RoxVBO::ELEMENT_TYPE type)
 		{
@@ -509,7 +562,7 @@ namespace RoxRender
 		VertexBuffer& v = vert_bufs.get(idx);
 		glGenBuffers(1, &v.id);
 		glBindBuffer(GL_ARRAY_BUFFER, v.id);
-		glBufferData(GL_ARRAY_BUFFER, count * stride, data, glUsage(usage));
+		glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(count) * static_cast<GLsizeiptr>(stride), data, glUsage(usage));
 		v.count = count;
 		v.stride = stride;
 		v.usage = usage;
@@ -521,6 +574,9 @@ namespace RoxRender
 
 	void RoxRenderOpengl::setVertexLayout(int idx, RoxVBO::Layout layout)
 	{
+		if (!vert_bufs.isValid(idx))
+			return;
+
 		VertexBuffer& v = vert_bufs.get(idx);
 		v.layout = layout;
 
@@ -528,26 +584,39 @@ namespace RoxRender
 		{
 			glDeleteVertexArrays(1, &v.vertex_array_object);
 			v.vertex_array_object = 0;
+			v.active_vao_ibuf = 0;
+			if (applied_state.vertex_buffer == idx)
+			{
+				applied_state.vertex_buffer = -1;
+				applied_state.index_buffer = -1;
+			}
 		}
 	}
 
 	void RoxRenderOpengl::updateVertexBuffer(int idx, const void* data)
 	{
+		if (!vert_bufs.isValid(idx))
+			return;
+
 		VertexBuffer& v = vert_bufs.get(idx);
+		const GLsizeiptr byte_size = static_cast<GLsizeiptr>(v.count) * static_cast<GLsizeiptr>(v.stride);
 		//if(applied_state.vertex_buffer!=idx)
 		{
 			glBindVertexArray(0);
 			glBindBuffer(GL_ARRAY_BUFFER, v.id);
 			applied_state.vertex_buffer = -1;
 		}
-		glBufferData(GL_ARRAY_BUFFER, v.count * v.stride, 0, glUsage(v.usage)); //orphaning
-		glBufferSubData(GL_ARRAY_BUFFER, 0, v.count * v.stride, data);
+		glBufferData(GL_ARRAY_BUFFER, byte_size, 0, glUsage(v.usage)); //orphaning
+		glBufferSubData(GL_ARRAY_BUFFER, 0, byte_size, data);
 		//if(applied_state.vertex_buffer!=idx)
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 	}
 
 	bool RoxRenderOpengl::getVertexData(int idx, void* data)
 	{
+		if (!data || !vert_bufs.isValid(idx))
+			return false;
+
 		const VertexBuffer& v = vert_bufs.get(idx);
 		//if(applied_state.vertex_buffer!=idx)
 		{
@@ -555,7 +624,7 @@ namespace RoxRender
 			glBindBuffer(GL_ARRAY_BUFFER, v.id);
 			applied_state.vertex_buffer = -1;
 		}
-		glGetBufferSubData(GL_ARRAY_BUFFER, 0, v.stride * v.count, data);
+		glGetBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(v.stride) * static_cast<GLsizeiptr>(v.count), data);
 		//if(applied_state.vertex_buffer!=idx)
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 		
@@ -564,10 +633,14 @@ namespace RoxRender
 
 	void RoxRenderOpengl::removeVertexBuffer(int idx)
 	{
+		if (!vert_bufs.isValid(idx))
+			return;
+
 		if (active_transform_feedback == idx)
 		{
-			active_transform_feedback = 0;
-			glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
+			active_transform_feedback = -1;
+			if (glBindBufferBase)
+				glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
 		}
 
 		if (applied_state.vertex_buffer == idx)
@@ -575,6 +648,7 @@ namespace RoxRender
 			glBindVertexArray(0);
 			glBindBuffer(GL_ARRAY_BUFFER, 0);
 			applied_state.vertex_buffer = -1;
+			applied_state.index_buffer = -1;
 		}
 		vert_bufs.remove(idx);
 	}
@@ -590,7 +664,7 @@ namespace RoxRender
 
 		glGenBuffers(1, &i.id);
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, i.id);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER, size * indices_count, data, glUsage(usage));
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(size) * static_cast<GLsizeiptr>(indices_count), data, glUsage(usage));
 		i.type = size;
 		i.count = indices_count;
 		i.usage = usage;
@@ -601,25 +675,32 @@ namespace RoxRender
 
 	void RoxRenderOpengl::updateIndexBuffer(int idx, const void* data)
 	{
+		if (!ind_bufs.isValid(idx))
+			return;
+
 		const IndexBuffer& i = ind_bufs.get(idx);
+		const GLsizeiptr byte_size = static_cast<GLsizeiptr>(i.count) * static_cast<GLsizeiptr>(i.type);
 
 		glBindVertexArray(0);
 		applied_state.vertex_buffer = -1;
 		
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, i.id);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER, i.count * i.type, data, glUsage(i.usage));
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, byte_size, data, glUsage(i.usage));
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	}
 
 	bool RoxRenderOpengl::getIndexData(int idx, void* data)
 	{
+		if (!data || !ind_bufs.isValid(idx))
+			return false;
+
 		const IndexBuffer& i = ind_bufs.get(idx);
 
 		glBindVertexArray(0);
 		applied_state.vertex_buffer = -1;
 
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, i.id);
-		glGetBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, i.type * i.count, data);
+		glGetBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(i.type) * static_cast<GLsizeiptr>(i.count), data);
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	
 		return true;
@@ -627,6 +708,24 @@ namespace RoxRender
 
 	void RoxRenderOpengl::removeIndexBuffer(int idx)
 	{
+		if (!ind_bufs.isValid(idx))
+			return;
+
+		const unsigned int deleted_id = ind_bufs.get(idx).id;
+		if (deleted_id != 0)
+		{
+			struct ClearVaoIbuf
+			{
+				unsigned int ibuf_id;
+				void apply(VertexBuffer& v)
+				{
+					if (v.active_vao_ibuf == ibuf_id)
+						v.active_vao_ibuf = 0;
+				}
+			} clearer{deleted_id};
+			vert_bufs.applyToAll(clearer);
+		}
+
 		if (applied_state.index_buffer == idx)
 		{
 			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -652,7 +751,7 @@ namespace RoxRender
 			GLint FILTER;
 			if (has_mips)
 			{
-				if (minif == RoxTexture::FILTER_LINEAR)
+				if (minif == RoxTexture::FILTER_NEAREST)
 				{
 					if (mip == RoxTexture::FILTER_NEAREST)
 						FILTER = GL_NEAREST_MIPMAP_NEAREST;
@@ -761,21 +860,77 @@ namespace RoxRender
 		};
 
 		RoxRenderObjects<tex_obj> textures;
+		const int external_texture_sentinel = -2;
+		unsigned int external_texture_types[IRoxRenderAPI::State::max_layers] = {};
+
+		size_t gl_bytes_per_pixel(unsigned int gl_format, unsigned int gl_precision)
+		{
+			size_t comp_bytes = 1;
+			if (gl_precision == GL_FLOAT)
+				comp_bytes = sizeof(float);
+			else if (gl_precision == GL_UNSIGNED_SHORT)
+				comp_bytes = 2;
+			else if (gl_precision == GL_UNSIGNED_INT)
+				comp_bytes = 4;
+
+			size_t comps = 0;
+			switch (gl_format)
+			{
+			case GL_RGB:
+				comps = 3;
+				break;
+			case GL_RGBA:
+#ifdef USE_BGRA
+			case GL_BGRA:
+#endif
+				comps = 4;
+				break;
+			case GL_RED:
+			case GL_LUMINANCE:
+			case GL_DEPTH_COMPONENT:
+				comps = 1;
+				break;
+			default:
+				comps = 0;
+				break;
+			}
+			return comps * comp_bytes;
+		}
 
 		void set_texture(int idx, int layer)
 		{
+			if (layer < 0 || layer >= (int)IRoxRenderAPI::State::max_layers)
+				return;
+
 			glSelectMultitexLayer(layer);
 
 			const int prev_tex = applied_state.textures[layer];
 			applied_state.textures[layer] = idx;
 			if (idx < 0)
 			{
-				if (prev_tex >= 0)
+				if (prev_tex >= 0 && textures.isValid(prev_tex))
 					glBindTexture(textures.get(prev_tex).gl_type, 0);
+				else if (prev_tex == external_texture_sentinel && external_texture_types[layer] != 0)
+				{
+					glBindTexture(external_texture_types[layer], 0);
+					external_texture_types[layer] = 0;
+				}
+				return;
+			}
+
+			if (!textures.isValid(idx))
+			{
+				applied_state.textures[layer] = -1;
 				return;
 			}
 
 			const tex_obj& t = textures.get(idx);
+			if (prev_tex == external_texture_sentinel && external_texture_types[layer] != 0)
+			{
+				if (external_texture_types[layer] != t.gl_type)
+					glBindTexture(external_texture_types[layer], 0);
+				external_texture_types[layer] = 0;
+			}
 			glBindTexture(t.gl_type, t.tex_id);
 		}
 
@@ -789,13 +944,17 @@ namespace RoxRender
 			set_texture(idx, 0);
 
 			const unsigned int source_bpp = RoxTexture::getFormatBpp(format);
-#ifdef MANUAL_MIPMAP_GENERATION
-        const bool bad_alignment=(source_bpp/8)%4!=0;
-#else
-			const bool bad_alignment = (width * source_bpp / 8) % 4 != 0;
-#endif
-			if (bad_alignment)
-				glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+			bool unpack_align_1 = false;
+			auto set_unpack_alignment = [&](unsigned int mip_w)
+			{
+				const size_t row_bytes = static_cast<size_t>(mip_w) * static_cast<size_t>(source_bpp / 8);
+				const bool need_align_1 = (row_bytes % 4) != 0;
+				if (need_align_1 != unpack_align_1)
+				{
+					glPixelStorei(GL_UNPACK_ALIGNMENT, need_align_1 ? 1 : 4);
+					unpack_align_1 = need_align_1;
+				}
+			};
 
 			t.has_mip = (mip_count > 1 || mip_count < 0);
 
@@ -842,6 +1001,7 @@ namespace RoxRender
                 nya_memory::tmp_buffer_scoped buf(w*h*(source_bpp/8)/2);
                 for(int i=0;;++i,w=w>1?w/2:1,h=h>1?h/2:1)
                 {
+                    set_unpack_alignment(w);
                     glTexImage2D(gl_type,i,source_format,w,h,0,t.gl_format,t.gl_precision,data_pointer);
                     if(w==1 && h==1)
                         break;
@@ -856,10 +1016,11 @@ namespace RoxRender
 					for (int i = 0; i < (mip_count <= 0 ? 1 : mip_count); ++i, w = w > 1 ? w / 2 : 1, h =
 					     h > 1 ? h / 2 : 1)
 					{
-						unsigned int size = 0;
+						size_t size = 0;
 						if (format < RoxTexture::DXT1)
 						{
-							size = w * h * (source_bpp / 8);
+							size = static_cast<size_t>(w) * static_cast<size_t>(h) * static_cast<size_t>(source_bpp / 8);
+							set_unpack_alignment(w);
 							glTexImage2D(gl_type, i, source_format, w, h, 0, t.gl_format, t.gl_precision, data_pointer);
 						}
 						else
@@ -867,24 +1028,25 @@ namespace RoxRender
 							if (is_pvrtc)
 							{
 								if (format == RoxTexture::PVR_RGB2B || format == RoxTexture::PVR_RGBA2B)
-									size = ((w > 16 ? w : 16) * (h > 8 ? h : 8) * 2 + 7) / 8;
+									size = (static_cast<size_t>(w > 16 ? w : 16) * static_cast<size_t>(h > 8 ? h : 8) * 2u + 7u) / 8u;
 								else
-									size = ((w > 8 ? w : 8) * (h > 8 ? h : 8) * 4 + 7) / 8;
+									size = (static_cast<size_t>(w > 8 ? w : 8) * static_cast<size_t>(h > 8 ? h : 8) * 4u + 7u) / 8u;
 
 								if (size < 32)
 									break;
 							}
 							else
-								size = (w > 4 ? w : 4) / 4 * (h > 4 ? h : 4) / 4 * source_bpp * 2;
+								size = ((static_cast<size_t>(w) + 3u) / 4u) * ((static_cast<size_t>(h) + 3u) / 4u) * static_cast<size_t>(source_bpp) * 2u;
 
-							::glCompressedTexImage2D(gl_type, i, t.gl_format, w, h, 0, size, data_pointer);
+							::glCompressedTexImage2D(gl_type, i, t.gl_format, w, h, 0, static_cast<GLsizei>(size), data_pointer);
 						}
-						data_pointer += size;
+						if (data_pointer)
+							data_pointer += size;
 					}
 				}
 			}
 
-			if (bad_alignment)
+			if (unpack_align_1)
 				glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
 #ifndef MANUAL_MIPMAP_GENERATION
@@ -909,8 +1071,16 @@ namespace RoxRender
 
 	void RoxRenderOpengl::updateTexture(int idx, const void* data, uint x, uint y, uint width, uint height, int mip)
 	{
+		if (!textures.isValid(idx))
+			return;
+
 		const tex_obj& t = textures.get(idx);
 		set_texture(idx, 0);
+
+		const size_t bpp = gl_bytes_per_pixel(t.gl_format, t.gl_precision);
+		const bool bad_alignment = bpp > 0 && ((static_cast<size_t>(width) * bpp) % 4) != 0;
+		if (bad_alignment)
+			glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
 		if (t.has_mip && mip < 0)
 			gl_generate_mips_pre(t.gl_type);
@@ -922,10 +1092,16 @@ namespace RoxRender
 			gl_generate_mips_post(t.gl_type);
 
 		}
+
+		if (bad_alignment)
+			glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	}
 
 	void RoxRenderOpengl::setTextureWrap(int idx, RoxTexture::WRAP s, RoxTexture::WRAP t)
 	{
+		if (!textures.isValid(idx))
+			return;
+
 		const tex_obj& tex = textures.get(idx);
 		set_texture(idx, 0);
 
@@ -948,27 +1124,43 @@ namespace RoxRender
 	void RoxRenderOpengl::setTextureFilter(int idx, RoxTexture::FILTER minification, RoxTexture::FILTER magnification,
 	                                       RoxTexture::FILTER mipmap, uint aniso)
 	{
-		static int max_aniso = -1;
-		if (max_aniso < 0)
-		{
-			GLfloat f = 0.0f;
-			glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &f);
-			max_aniso = int(f);
-		}
-
-		if ((int)aniso > max_aniso)
-			aniso = (uint)max_aniso;
-		if (!aniso)
-			aniso = 1;
+		if (!textures.isValid(idx))
+			return;
 
 		const tex_obj& t = textures.get(idx);
 		set_texture(idx, 0);
-		glTexParameterf(t.gl_type,GL_TEXTURE_MAX_ANISOTROPY_EXT, float(aniso));
+
+		if (GLAD_GL_EXT_texture_filter_anisotropic)
+		{
+			static int max_aniso = -1;
+			if (max_aniso < 0)
+			{
+				GLfloat f = 0.0f;
+				glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &f);
+				max_aniso = int(f);
+				if (max_aniso < 1)
+					max_aniso = 1;
+			}
+
+			if ((int)aniso > max_aniso)
+				aniso = (uint)max_aniso;
+			if (!aniso)
+				aniso = 1;
+
+			glTexParameterf(t.gl_type,GL_TEXTURE_MAX_ANISOTROPY_EXT, float(aniso));
+		}
+
 		gl_setup_filtration(t.gl_type, t.has_mip, minification, magnification, mipmap);
 	}
 
 	bool RoxRenderOpengl::getTextureData(int texture, uint x, uint y, uint w, uint h, void* data)
 	{
+		if (!data || !w || !h || !textures.isValid(texture))
+			return false;
+
+		if (x > std::numeric_limits<uint>::max() - w || y > std::numeric_limits<uint>::max() - h)
+			return false;
+
 		const tex_obj& t = textures.get(texture);
 
 		//compressed formats are not supported
@@ -980,45 +1172,49 @@ namespace RoxRender
 			return false;
 		}
 
+		const size_t bpp = gl_bytes_per_pixel(t.gl_format, t.gl_precision);
+		if (bpp == 0)
+			return false;
+
+		if (default_fbo_idx < 0)
+			glGetIntegerv(GL_FRAMEBUFFER_BINDING, &default_fbo_idx);
+
 		glViewport(0, 0, x + w, y + h);
 
 		uint tmp_fbo;
 		glGenFramebuffers(1, &tmp_fbo);
 		glBindFramebuffer(GL_FRAMEBUFFER, tmp_fbo);
 
+		const bool is_depth = (t.gl_format == GL_DEPTH_COMPONENT);
+		const GLenum attachment = is_depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
+		if (is_depth)
+		{
+			glDrawBuffer(GL_NONE);
+			glReadBuffer(GL_NONE);
+		}
+
+		const size_t row_bytes = static_cast<size_t>(w) * bpp;
+		const bool bad_pack_alignment = (row_bytes % 4) != 0;
+		if (bad_pack_alignment)
+			glPixelStorei(GL_PACK_ALIGNMENT, 1);
+
 		if (t.gl_type == GL_TEXTURE_CUBE_MAP)
 		{
-			unsigned int size = (w - x) * (h - y);
-			if (t.gl_precision == GL_FLOAT)
-				size *= 4;
-
-			switch (t.gl_format)
-			{
-			case GL_RGB: size *= 3;
-				break;
-
-			case GL_RGBA:
-#ifdef USE_BGRA
-			case GL_BGRA:
-#endif
-			case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
-			case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
-			case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
-				size *= 4;
-				break;
-			}
-
+			const size_t face_stride = static_cast<size_t>(w) * static_cast<size_t>(h) * bpp;
 			for (int i = 0; i < 6; ++i)
 			{
-				glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0, glCubeType(i), t.tex_id, 0);
-				glReadPixels(x, y, w, h, t.gl_format, t.gl_precision, (char*)data + size * i);
+				glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, glCubeType(i), t.tex_id, 0);
+				glReadPixels(x, y, w, h, t.gl_format, t.gl_precision, static_cast<char*>(data) + face_stride * static_cast<size_t>(i));
 			}
 		}
 		else
 		{
-			glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0, t.gl_type, t.tex_id, 0);
+			glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, t.gl_type, t.tex_id, 0);
 			glReadPixels(x, y, w, h, t.gl_format, t.gl_precision, data);
 		}
+
+		if (bad_pack_alignment)
+			glPixelStorei(GL_PACK_ALIGNMENT, 4);
 
 		glBindFramebuffer(GL_FRAMEBUFFER, default_fbo_idx);
 		glDeleteFramebuffers(1, &tmp_fbo);
@@ -1031,14 +1227,17 @@ namespace RoxRender
 
 	void RoxRenderOpengl::removeTexture(int texture)
 	{
-		for (int i = 0; i < State::max_layers; ++i)
+		if (!textures.isValid(texture))
+			return;
+
+		const tex_obj& t = textures.get(texture);
+		for (int i = 0; i < (int)State::max_layers; ++i)
 		{
 			if (applied_state.textures[i] != texture)
 				continue;
 
 			applied_state.textures[i] = -1;
 			glSelectMultitexLayer(i);
-			const tex_obj& t = textures.get(texture);
 			glBindTexture(t.gl_type, 0);
 		}
 		textures.remove(texture);
@@ -1242,7 +1441,7 @@ namespace RoxRender
 			{
 				glSelectMultitexLayer(0);
 				glBindTexture(tex.gl_type, tex.tex_id);
-				applied_state.textures[0] = tex.tex_id;
+				applied_state.textures[0] = a.tex_idx;
 				glGenerateMipmap(tex.gl_type);
 			}
 		}
@@ -1319,7 +1518,7 @@ namespace RoxRender
 				glDisable(GL_SCISSOR_TEST);
 		}
 
-		if (s.scissor != applied_state.scissor)
+		if (s.scissor != applied_state.scissor || ignore_cache_vp)
 			glScissor(s.scissor.x, s.scissor.y, s.scissor.width, s.scissor.height);
 
 		*(IRoxRenderAPI::ViewportState*)&applied_state = s;
@@ -1353,7 +1552,7 @@ namespace RoxRender
 		if (color)
 		{
 			mode |= GL_COLOR_BUFFER_BIT;
-			if (!applied_state.color_write)
+			if (!applied_state.color_write || ignore_cache)
 			{
 				glColorMask(true, true, true, true);
 				applied_state.color_write = true;
@@ -1363,7 +1562,7 @@ namespace RoxRender
 		if (depth)
 		{
 			mode |= GL_DEPTH_BUFFER_BIT;
-			if (!applied_state.zwrite)
+			if (!applied_state.zwrite || ignore_cache)
 			{
 				glDepthMask(true);
 				applied_state.zwrite = true;
@@ -1384,9 +1583,10 @@ namespace RoxRender
 		applied_state.index_buffer = applied_state.vertex_buffer = -1;
 		applied_state.shader = applied_state.uniform_buffer = -1;
 		active_layer = -1;
-		for (int i = 0; i < State::max_layers; ++i)
+		for (int i = 0; i < (int)State::max_layers; ++i)
 		{
 			applied_state.textures[i] = -1;
+			external_texture_types[i] = 0;
 			glSelectMultitexLayer(i);
 			glBindTexture(GL_TEXTURE_2D, 0);
 			glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
@@ -1395,6 +1595,22 @@ namespace RoxRender
 
 	int RoxRenderOpengl::setProgramBinaryShader(const char* vertex_code, const char* fragment_code, RoxCompiledShader& cmp_shdr)
 	{
+		if (!glProgramBinary || !vertex_code || !fragment_code)
+		{
+			log() << "ERROR: Binary shader loading is unavailable or missing shader source.\n";
+			return -1;
+		}
+
+		const void* binary_data = cmp_shdr.getData();
+		size_t binary_size = cmp_shdr.getSize();
+
+		if (!binary_data || binary_size < sizeof(GLenum) ||
+			binary_size - sizeof(GLenum) > static_cast<size_t>(std::numeric_limits<GLint>::max()))
+		{
+			log() << "ERROR: Invalid shader binary data format or size.\n";
+			return -1;
+		}
+
 		const int idx = shaders.add();
 		ShaderObj& shdr = shaders.get(idx);
 
@@ -1402,43 +1618,19 @@ namespace RoxRender
 		if (!shdr.program)
 		{
 			log() << "ERROR: Unable to create shader program object.\n";
+			shaders.remove(idx);
 			return -1;
 		}
 
-		const void* binary_data = cmp_shdr.getData();
-		size_t binary_size = cmp_shdr.getSize();
-
-		if (!binary_data || binary_size < sizeof(GLenum))
-		{
-			log() << "ERROR: Invalid shader binary data format or size.\n";
-			return -1;
-		}
-
-		GLenum binary_format = *reinterpret_cast<const GLenum*>(binary_data);
+		GLenum binary_format = 0;
+		std::memcpy(&binary_format, binary_data, sizeof(GLenum));
 		const void* program_binary = reinterpret_cast<const char*>(binary_data) + sizeof(GLenum);
 		GLint program_binary_size = static_cast<GLint>(binary_size - sizeof(GLenum));
 
 		// Load Binary to Opengl
 		glProgramBinary(shdr.program, binary_format, program_binary, program_binary_size);
 
-		glValidateProgram(shdr.program);
-		GLint validate_status;
-		glGetProgramiv(shdr.program, GL_VALIDATE_STATUS, &validate_status);
-		if (!validate_status)
-		{
-			GLint log_length = 0;
-			glGetProgramiv(shdr.program, GL_INFO_LOG_LENGTH, &log_length);
-			if (log_length > 0)
-			{
-				std::string log_info(log_length, 0);
-				glGetProgramInfoLog(shdr.program, log_length, nullptr, &log_info[0]);
-				log() << "ERROR: program validation failed: " << log_info << "\n";
-			}
-
-			return -1;
-		}
-
-		GLint success;
+		GLint success = 0;
 		glGetProgramiv(shdr.program, GL_LINK_STATUS, &success);
 		if (!success)
 		{
@@ -1446,13 +1638,14 @@ namespace RoxRender
 
 			GLint log_length = 0;
 			glGetProgramiv(shdr.program, GL_INFO_LOG_LENGTH, &log_length);
-			if (log_length> 0)
+			if (log_length > 0)
 			{
 				std::string log_info(log_length, 0);
 				glGetProgramInfoLog(shdr.program, log_length, nullptr, &log_info[0]);
 				log() << "ERROR: " << log_info.c_str() << "\n";
 			}
 
+			shaders.remove(idx);
 			return -1;
 		}
 
@@ -1562,23 +1755,26 @@ namespace RoxRender
 
 	bool RoxRenderOpengl::getProgramBinaryShader(int idx, RoxCompiledShader& cmp_shdr)
 	{
-		if (idx < 0 || idx >= shaders.getCount())
+		if (!glGetProgramBinary)
+		{
+			log() << "ERROR: Program binary retrieval is not supported.\n";
+			return false;
+		}
+
+		if (!shaders.isValid(idx))
 		{
 			log() << "ERROR: Invalid shader index\n";
 			return false;
 		}
 
-		setShader(idx);
-
-		if (applied_state.shader < 0)
+		const ShaderObj& current_shader = shaders.get(idx);
+		if (!current_shader.program)
 		{
 			log() << "ERROR: No active shader program to save binary.\n";
 			return false;
 		}
 
-		ShaderObj& current_shader = shaders.get(applied_state.shader);
-
-		GLint linked;
+		GLint linked = 0;
 		glGetProgramiv(current_shader.program, GL_LINK_STATUS, &linked);
 		if (!linked)
 		{
@@ -1586,7 +1782,7 @@ namespace RoxRender
 			return false;
 		}
 
-		GLint binary_length;
+		GLint binary_length = 0;
 		glGetProgramiv(current_shader.program, GL_PROGRAM_BINARY_LENGTH, &binary_length);
 		if (binary_length <= 0)
 		{
@@ -1594,26 +1790,38 @@ namespace RoxRender
 			return false;
 		}
 
-		size_t total_size = binary_length + sizeof(GLenum);
-		cmp_shdr = RoxCompiledShader(total_size);
+		if (static_cast<size_t>(binary_length) > std::numeric_limits<size_t>::max() - sizeof(GLenum))
+		{
+			log() << "ERROR: Program binary size overflow.\n";
+			return false;
+		}
 
-		GLenum binary_format;
-		glGetProgramBinary(
-			current_shader.program, 
-			binary_length, 
-			nullptr, 
-			&binary_format, 
-			static_cast<char*>(cmp_shdr.getData()) + sizeof(GLenum)
-		);
-		if (!cmp_shdr.getData())
+		const size_t total_size = static_cast<size_t>(binary_length) + sizeof(GLenum);
+		cmp_shdr = RoxCompiledShader(total_size);
+		if (!cmp_shdr.getData() || cmp_shdr.getSize() < total_size)
 		{
 			log() << "ERROR::PROGRAM::SHADER::BINARY::FAILED\n";
 			return false;
 		}
 
+		GLenum binary_format = 0;
+		GLsizei written_length = 0;
+		glGetProgramBinary(
+			current_shader.program,
+			binary_length,
+			&written_length,
+			&binary_format,
+			static_cast<char*>(cmp_shdr.getData()) + sizeof(GLenum)
+		);
+		if (written_length <= 0 || written_length > binary_length)
+		{
+			cmp_shdr = RoxCompiledShader();
+			log() << "ERROR::PROGRAM::SHADER::BINARY::FAILED\n";
+			return false;
+		}
+
 		// Store the binary format at the start of the binary data
-		//memcpy(current_shader.binaryShader.getData(), &binary_format, sizeof(GLenum));
-		*reinterpret_cast<GLenum*>(cmp_shdr.getData()) = binary_format;
+		std::memcpy(cmp_shdr.getData(), &binary_format, sizeof(GLenum));
 
 		return true;
 	}
@@ -1725,7 +1933,7 @@ namespace RoxRender
 	template <bool transform_feedback>
 	void draw_(const RoxRender::IRoxRenderAPI::State& s)
 	{
-		if (s.vertex_buffer < 0 || s.shader < 0)
+		if (!vert_bufs.isValid(s.vertex_buffer) || !shaders.isValid(s.shader))
 			return;
 
 		setShader(s.shader);
@@ -1811,8 +2019,14 @@ namespace RoxRender
 		}
 
 		const int gl_elem = getGLElementType(s.primitive);
+		if (gl_elem < 0)
+			return;
+
 		if (s.index_buffer >= 0)
 		{
+			if (!ind_bufs.isValid(s.index_buffer))
+				return;
+
 			IndexBuffer& i = ind_bufs.get(s.index_buffer);
 
 			if (i.id != v.active_vao_ibuf)
@@ -1820,6 +2034,7 @@ namespace RoxRender
 				glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, i.id);
 				v.active_vao_ibuf = i.id;
 			}
+			applied_state.index_buffer = s.index_buffer;
 
 			const unsigned int gl_elem_type = (i.type == RoxVBO::INDEX_4D ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT);
 #ifdef USE_INSTANCING
@@ -1829,7 +2044,7 @@ namespace RoxRender
 #endif
 			if (transform_feedback)
 			{
-				glBeginTransformFeedback(getGLElementType(s.primitive));
+				glBeginTransformFeedback(gl_elem);
 				glDrawElements(gl_elem, s.index_count, gl_elem_type, (void*)(ptrdiff_t)(s.index_offset * i.type));
 				glEndTransformFeedback();
 			}
@@ -1838,6 +2053,7 @@ namespace RoxRender
 		}
 		else
 		{
+			applied_state.index_buffer = -1;
 #ifdef USE_INSTANCING
         if(s.instances_count>1 && glDrawArraysInstancedARB)
             glDrawArraysInstancedARB(gl_elem,s.index_offset,s.index_count,s.instances_count);
@@ -1845,7 +2061,7 @@ namespace RoxRender
 #endif
 			if (transform_feedback)
 			{
-				glBeginTransformFeedback(getGLElementType(s.primitive));
+				glBeginTransformFeedback(gl_elem);
 				glDrawArrays(gl_elem, s.index_offset, s.index_count);
 				glEndTransformFeedback();
 			}
@@ -1865,24 +2081,42 @@ namespace RoxRender
 		if (!isTransformFeedbackSupported())
 			return;
 
-		//glEnable(GL_RASTERIZER_DISCARD);
+		if (s.primitive != RoxVBO::POINTS &&
+			s.primitive != RoxVBO::LINES &&
+			s.primitive != RoxVBO::TRIANGLES)
+			return;
+
+		if (!vert_bufs.isValid(s.vertex_buffer_out) ||
+			!vert_bufs.isValid(s.vertex_buffer) ||
+			!shaders.isValid(s.shader))
+			return;
+
+		const GLboolean prev_rasterizer_discard = glIsEnabled(GL_RASTERIZER_DISCARD);
+		glEnable(GL_RASTERIZER_DISCARD);
+
 		const VertexBuffer& dst = vert_bufs.get(s.vertex_buffer_out);
 		if (!s.out_offset)
 			glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, dst.id);
 		else
-			glBindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, dst.id, s.out_offset * dst.stride,
-			                    s.index_count * dst.stride);
+			glBindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, dst.id,
+			                  static_cast<GLintptr>(s.out_offset) * static_cast<GLintptr>(dst.stride),
+			                  static_cast<GLsizeiptr>(s.index_count) * static_cast<GLsizeiptr>(dst.stride));
 		active_transform_feedback = s.vertex_buffer_out;
 
 		State ss = applied_state;
 		(RenderState&)ss = s;
-		for (int i = 0; i < s.max_layers; ++i)
+		for (int i = 0; i < (int)s.max_layers; ++i)
 		{
 			if (s.textures[i] != applied_state.textures[i])
 				set_texture(s.textures[i], i);
 		}
 		draw_<true>(ss);
-		//glDisable(GL_RASTERIZER_DISCARD);
+
+		if (glBindBufferBase)
+			glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
+		active_transform_feedback = -1;
+		if (!prev_rasterizer_discard)
+			glDisable(GL_RASTERIZER_DISCARD);
 	}
 
 	bool RoxRenderOpengl::isTransformFeedbackSupported()
@@ -1901,9 +2135,17 @@ namespace RoxRender
 
 	void RoxRenderOpengl::rglBindTexture(uint gl_type, uint gl_idx, uint layer)
 	{
-		set_texture(-1, layer);
+		if (layer >= State::max_layers)
+			return;
+
+		set_texture(-1, (int)layer);
 		glSelectMultitexLayer((int)layer);
 		glBindTexture(gl_type, gl_idx);
+		if (gl_idx != 0)
+		{
+			applied_state.textures[layer] = external_texture_sentinel;
+			external_texture_types[layer] = gl_type;
+		}
 	}
 
 	void RoxRenderOpengl::rglBindTexture2d(uint gl_tex, uint layer)
