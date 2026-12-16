@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <exception>
 #include <iostream>
 #include <mutex>
 #include <sstream>
@@ -155,12 +156,23 @@ inline int runAllTests()
     for (const TestCase& tc : tests)
     {
         currentTestFailures().store(0, std::memory_order_relaxed);
-        tc.fn();
+        try
+        {
+            tc.fn();
+        }
+        catch (const std::exception& e)
+        {
+            reportFailure(__FILE__, __LINE__, std::string("unhandled std::exception: ") + e.what());
+        }
+        catch (...)
+        {
+            reportFailure(__FILE__, __LINE__, "unhandled non-std exception");
+        }
         const int failures = currentTestFailures().load(std::memory_order_relaxed);
         std::lock_guard<std::mutex> lock(outputMutex());
         if (failures == 0)
         {
-            std::cout << "[PASS] " << tc.name << "\n";
+            std::cout << "[PASS] " << tc.name << "\n" << std::flush;
         }
         else
         {
@@ -171,7 +183,7 @@ inline int runAllTests()
 
     std::lock_guard<std::mutex> lock(outputMutex());
     std::cout << "Summary: " << (static_cast<int>(tests.size()) - failedTests)
-              << "/" << tests.size() << " tests passed.\n";
+              << "/" << tests.size() << " tests passed.\n" << std::flush;
     return failedTests == 0 ? 0 : 1;
 }
 

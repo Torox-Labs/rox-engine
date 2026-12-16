@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <new>
 #include <vector>
 
 namespace RoxMemory
@@ -50,8 +51,8 @@ public:
                 new_h64=max_y-new_y;
 
             if(new_w64<=0 || new_h64<=0 ||
-               new_w64>std::numeric_limits<int>::max() ||
-               new_h64>std::numeric_limits<int>::max())
+               new_w64>(std::numeric_limits<int>::max)() ||
+               new_h64>(std::numeric_limits<int>::max)())
                 return;
 
             resize(new_x,new_y,static_cast<int>(new_w64),static_cast<int>(new_h64));
@@ -74,11 +75,14 @@ public:
 
         const size_t uw=static_cast<size_t>(w);
         const size_t uh=static_cast<size_t>(h);
-        if(uw>0 && uh>std::numeric_limits<size_t>::max()/uw)
+        if(uw>0 && uh>(std::numeric_limits<size_t>::max)()/uw)
             return;
 
         const size_t count=uw*uh;
-        if(count>std::numeric_limits<size_t>::max()/sizeof(index) || count>m_tiles.max_size())
+        const size_t max_bytes=static_cast<size_t>((std::numeric_limits<std::ptrdiff_t>::max)());
+        if(count>(std::numeric_limits<size_t>::max)()/sizeof(index) ||
+           count>max_bytes/sizeof(index) ||
+           count>m_tiles.max_size())
             return;
 
         resize(x,y,w,h);
@@ -99,21 +103,28 @@ public:
 
         const size_t uw=static_cast<size_t>(w);
         const size_t uh=static_cast<size_t>(h);
-        if(uw>0 && uh>std::numeric_limits<size_t>::max()/uw)
+        if(uw>0 && uh>(std::numeric_limits<size_t>::max)()/uw)
             return;
 
         const size_t count=uw*uh;
-        if(count>std::numeric_limits<size_t>::max()/sizeof(index) || count>m_tiles.max_size())
+        const size_t max_bytes=static_cast<size_t>((std::numeric_limits<std::ptrdiff_t>::max)());
+        if(count>(std::numeric_limits<size_t>::max)()/sizeof(index) ||
+           count>max_bytes/sizeof(index) ||
+           count>m_tiles.max_size())
             return;
+
+        std::vector<index> new_tiles;
+        try
+        {
+            new_tiles.assign(count,index(invalid));
+        }
+        catch(const std::bad_alloc &)
+        {
+            return;
+        }
 
         if(!m_tiles.empty())
         {
-            //ToDo: inplace when possible
-            std::vector<index> old_tiles=m_tiles;
-
-            m_tiles.clear();
-            m_tiles.resize(count,index(invalid));
-
             int64_t y0=0,y1=static_cast<int64_t>(m_y)-y;
             if(y1<0)
                 y0-=y1,y1=0;
@@ -125,13 +136,12 @@ public:
                     x0-=x1,x1=0;
 
                 for(;x0<m_w && x1<w;++x0,++x1)
-                    m_tiles[uw*static_cast<size_t>(y1)+static_cast<size_t>(x1)]=
-                        old_tiles[static_cast<size_t>(m_w)*static_cast<size_t>(y0)+static_cast<size_t>(x0)];
+                    new_tiles[uw*static_cast<size_t>(y1)+static_cast<size_t>(x1)]=
+                        m_tiles[static_cast<size_t>(m_w)*static_cast<size_t>(y0)+static_cast<size_t>(x0)];
             }
         }
-        else
-            m_tiles.resize(count,index(invalid));
 
+        m_tiles.swap(new_tiles);
         m_x=x,m_y=y;
         m_w=w,m_h=h;
     }
