@@ -21,15 +21,27 @@
 
 namespace RoxRender
 {
-	inline uint32_t average(uint32_t a, uint32_t b) { return (((a ^ b) & 0xfefefefeL) >> 1) + (a & b); }
+	inline uint32_t average(uint32_t a, uint32_t b) { return (((a ^ b) & 0xfefefefeU) >> 1) + (a & b); }
 
-	void bitmap_downsample_x(const uint32_t* data32, int width, int height, int channels, uint32_t* out32)
+	inline uint32_t loadU32(const uint8_t* p)
+	{
+		uint32_t v;
+		std::memcpy(&v, p, sizeof(v));
+		return v;
+	}
+
+	inline void storeU32(uint8_t* p, uint32_t v)
+	{
+		std::memcpy(p, &v, sizeof(v));
+	}
+
+	void bitmap_downsample_x_rgba(const uint8_t* data, int width, int height, uint8_t* out)
 	{
 		for (int h = 0; h < height; ++h)
 		{
-			const uint32_t* hdata = data32 + h * width;
-			for (int w = 0; w < width / 2; ++w, hdata += 2)
-				*out32++ = average(hdata[0], hdata[1]);
+			const uint8_t* hdata = data + static_cast<size_t>(h) * static_cast<size_t>(width) * 4U;
+			for (int w = 0; w < width / 2; ++w, hdata += 8, out += 4)
+				storeU32(out, average(loadU32(hdata), loadU32(hdata + 4)));
 		}
 	}
 
@@ -47,13 +59,14 @@ namespace RoxRender
 		}
 	}
 
-	void bitmap_downsample_y(const uint32_t* data32, int width, int height, int channels, uint32_t* out32)
+	void bitmap_downsample_y_rgba(const uint8_t* data, int width, int height, uint8_t* out)
 	{
+		const size_t row_bytes = static_cast<size_t>(width) * 4U;
 		for (int h = 0; h < height / 2; ++h)
 		{
-			const uint32_t* hdata = data32 + h * width * 2;
-			for (int w = 0; w < width; ++w, ++hdata)
-				*out32++ = average(hdata[0], hdata[width]);
+			const uint8_t* hdata = data + static_cast<size_t>(h) * row_bytes * 2U;
+			for (int w = 0; w < width; ++w, hdata += 4, out += 4)
+				storeU32(out, average(loadU32(hdata), loadU32(hdata + row_bytes)));
 		}
 	}
 
@@ -74,15 +87,18 @@ namespace RoxRender
 
 	void bitmapDownsample2x(uint8_t* data, int width, int height, int channels)
 	{
-		if (channels == 4 && RoxMemory::isAligned(data, 4))
+		if (!data || width <= 0 || height <= 0 || channels <= 0)
+			return;
+
+		if (channels == 4)
 		{
 			if (width > 1)
 			{
-				bitmap_downsample_x((uint32_t*)data, width, height, channels, (uint32_t*)data);
+				bitmap_downsample_x_rgba(data, width, height, data);
 				width /= 2;
 			}
 			if (height > 1)
-				bitmap_downsample_y((uint32_t*)data, width, height, channels, (uint32_t*)data);
+				bitmap_downsample_y_rgba(data, width, height, data);
 		}
 		else
 		{
@@ -98,6 +114,9 @@ namespace RoxRender
 
 	void bitmapDownsample2x(const uint8_t* data, int width, int height, int channels, uint8_t* out)
 	{
+		if (!data || !out || width <= 0 || height <= 0 || channels <= 0)
+			return;
+
 		if (width <= 1)
 		{
 			if (height > 1)
@@ -112,15 +131,18 @@ namespace RoxRender
 			return;
 		}
 
-		if (channels == 4 && RoxMemory::isAligned(data, 4))
+		if (channels == 4)
 		{
-			const uint32_t* data32 = (uint32_t*)data;
-			uint32_t* out32 = (uint32_t*)out;
+			const size_t row_bytes = static_cast<size_t>(width) * 4U;
 			for (int h = 0; h < height / 2; ++h)
 			{
-				const uint32_t* hdata = data32 + (h * 2) * width;
-				for (int w = 0; w < width / 2; ++w, hdata += 2)
-					*out32++ = average(average(hdata[0], hdata[1]), average(hdata[width], hdata[width + 1]));
+				const uint8_t* hdata = data + static_cast<size_t>(h) * 2U * row_bytes;
+				for (int w = 0; w < width / 2; ++w, hdata += 8, out += 4)
+				{
+					const uint32_t top = average(loadU32(hdata), loadU32(hdata + 4));
+					const uint32_t bot = average(loadU32(hdata + row_bytes), loadU32(hdata + row_bytes + 4));
+					storeU32(out, average(top, bot));
+				}
 			}
 			return;
 		}
@@ -321,27 +343,44 @@ namespace RoxRender
 	void bitmapResize(const uint8_t* data, int width, int height, int new_width, int new_height, int channels,
 	                  uint8_t* out)
 	{
-		const uint32_t stride = width * channels;
-		const uint32_t stride_1 = (width + 1) * channels;
-		const uint32_t x_ratio = ((width - 1) << 16) / new_width;
-		const uint32_t y_ratio = ((height - 1) << 16) / new_height;
+		if (!data || !out || width <= 0 || height <= 0 || new_width <= 0 || new_height <= 0 || channels <= 0)
+			return;
+
+		const size_t stride = static_cast<size_t>(width) * static_cast<size_t>(channels);
+		const uint64_t x_ratio = (static_cast<uint64_t>(width - 1) << 16) / static_cast<uint64_t>(new_width);
+		const uint64_t y_ratio = (static_cast<uint64_t>(height - 1) << 16) / static_cast<uint64_t>(new_height);
+		const uint64_t max_x = static_cast<uint64_t>(width - 1);
+		const uint64_t max_y = static_cast<uint64_t>(height - 1);
 		uint64_t y = 0;
 		for (int i = 0; i < new_height; ++i)
 		{
-			const uint32_t yr = (uint32_t)(y >> 16), y_index = yr * width;
-			const uint64_t dy = y - (yr << 16), dy2 = (1 << 16) - dy;
+			const uint64_t yr = y >> 16;
+			const uint64_t dy = y - (yr << 16);
+			const uint64_t dy2 = (1ULL << 16) - dy;
+			const size_t y0 = static_cast<size_t>(yr < max_y ? yr : max_y);
+			const size_t y1 = (y0 + 1U < static_cast<size_t>(height)) ? (y0 + 1U) : y0;
+			const uint8_t* row0 = data + y0 * stride;
+			const uint8_t* row1 = data + y1 * stride;
 			uint64_t x = 0;
 			for (int j = 0; j < new_width; ++j)
 			{
-				const uint32_t xr = (uint32_t)(x >> 16);
-				const uint64_t dx = x - (xr << 16), dx2 = (1 << 16) - dx;
-				const uint8_t* cdata = data + (y_index + xr) * channels;
-				for (int k = 0; k < channels; ++k, ++cdata)
+				const uint64_t xr = x >> 16;
+				const uint64_t dx = x - (xr << 16);
+				const uint64_t dx2 = (1ULL << 16) - dx;
+				const size_t x0 = static_cast<size_t>(xr < max_x ? xr : max_x);
+				const size_t x1 = (x0 + 1U < static_cast<size_t>(width)) ? (x0 + 1U) : x0;
+				const uint8_t* p00 = row0 + x0 * static_cast<size_t>(channels);
+				const uint8_t* p10 = row0 + x1 * static_cast<size_t>(channels);
+				const uint8_t* p01 = row1 + x0 * static_cast<size_t>(channels);
+				const uint8_t* p11 = row1 + x1 * static_cast<size_t>(channels);
+				for (int k = 0; k < channels; ++k)
 				{
-					*out++ = (uint8_t)((cdata[0] * dx2 * dy2 +
-						cdata[channels] * dx * dy2 +
-						cdata[stride] * dy * dx2 +
-						cdata[stride_1] * dx * dy) >> 32);
+					const uint64_t val =
+						static_cast<uint64_t>(p00[k]) * dx2 * dy2 +
+						static_cast<uint64_t>(p10[k]) * dx * dy2 +
+						static_cast<uint64_t>(p01[k]) * dy * dx2 +
+						static_cast<uint64_t>(p11[k]) * dx * dy;
+					*out++ = static_cast<uint8_t>(val >> 32);
 				}
 				x += x_ratio;
 			}
@@ -352,17 +391,11 @@ namespace RoxRender
 	//================ RGB to BGR =================
 	void bitmapRgbToBgr(uint8_t* data, int width, int height, int channels)
 	{
-		if (channels < 3)
+		if (!data || width <= 0 || height <= 0 || channels < 3)
 			return;
 
-		if (channels == 4 && RoxMemory::isAligned(data, 4))
-		{
-			for (const uint8_t* to = data + width * height * 4; data < to; data += 4)
-				*(uint32_t*)(data) = (data[0] << 16) | (data[1] << 8) | data[2] | (data[3] << 24);
-			return;
-		}
-
-		for (int i = 0; i < width * height; ++i, data += channels)
+		const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
+		for (size_t i = 0; i < count; ++i, data += channels)
 		{
 			const uint8_t tmp = data[0];
 			data[0] = data[2];
@@ -372,22 +405,18 @@ namespace RoxRender
 
 	void bitmapRgbToBgr(const uint8_t* data, int width, int height, int channels, uint8_t* out)
 	{
+		if (!data || !out || width <= 0 || height <= 0 || channels <= 0)
+			return;
+
+		const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
 		if (channels == 3)
 		{
-			for (int i = 0; i < width * height; ++i, data += 3, out += 3)
+			for (size_t i = 0; i < count; ++i, data += 3, out += 3)
 				out[0] = data[2], out[1] = data[1], out[2] = data[0];
 		}
 		else if (channels == 4)
 		{
-			if (RoxMemory::isAligned(out, 4))
-			{
-				uint32_t* out32 = (uint32_t*)out;
-				for (const uint8_t* to = data + width * height * 4; data < to; data += 4)
-					*out32++ = (data[0] << 16) | (data[1] << 8) | data[2] | (data[3] << 24);
-				return;
-			}
-
-			for (int i = 0; i < width * height; ++i, data += 4, out += 4)
+			for (size_t i = 0; i < count; ++i, data += 4, out += 4)
 			{
 				out[0] = data[2];
 				out[1] = data[1];
@@ -396,7 +425,7 @@ namespace RoxRender
 			}
 		}
 		else
-			memcpy(out, data, width * height * channels);
+			memcpy(out, data, count * static_cast<size_t>(channels));
 	}
 
 	//================ RGBA to RGB =================
@@ -483,13 +512,14 @@ namespace RoxRender
 
 	void bitmapArgbToRgba(const uint8_t* data, int width, int height, uint8_t* out)
 	{
-		const uint32_t* data32 = (uint32_t*)data;
-		uint32_t* out32 = (uint32_t*)out;
-		const uint32_t* to = data32 + width * height;
-		while (data32 < to)
+		if (!data || !out || width <= 0 || height <= 0)
+			return;
+
+		const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
+		for (size_t i = 0; i < count; ++i, data += 4, out += 4)
 		{
-			const uint32_t c = *data32++;
-			*out32++ = c << 24 | c >> 8;
+			const uint32_t c = loadU32(data);
+			storeU32(out, (c << 24) | (c >> 8));
 		}
 	}
 
@@ -500,53 +530,82 @@ namespace RoxRender
 
 	void bitmapArgbToBgra(const uint8_t* data, int width, int height, uint8_t* out)
 	{
-		const uint32_t* data32 = (uint32_t*)data;
-		uint32_t* out32 = (uint32_t*)out;
-		const uint32_t* to = data32 + width * height;
-		while (data32 < to)
+		if (!data || !out || width <= 0 || height <= 0)
+			return;
+
+		const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
+		for (size_t i = 0; i < count; ++i, data += 4, out += 4)
 		{
-			const uint32_t c = *data32++;
-			*out32++ = c << 24 | (c << 8 & 0x00FF0000) | (c >> 8 & 0x0000FF00) | c >> 24;
+			const uint32_t c = loadU32(data);
+			storeU32(out, (c << 24) | ((c << 8) & 0x00FF0000U) | ((c >> 8) & 0x0000FF00U) | (c >> 24));
 		}
 	}
 
 	//================ RGB to YUV420 =================
 	inline void colorToYuv420(const uint8_t* data[3], int width, int height, int channels, uint8_t* out)
 	{
-		int image_size = width * height;
+		if (!data || !data[0] || !data[1] || !data[2] || !out || width <= 0 || height <= 0 || channels <= 0)
+			return;
+
+		const size_t w = static_cast<size_t>(width);
+		const size_t h = static_cast<size_t>(height);
+		const size_t image_size = w * h;
+		const size_t half_width = w / 2U;
+		const size_t half_height = h / 2U;
+		const size_t uv_size = half_width * half_height;
+
 		uint8_t* dst_y = out;
 		uint8_t* dst_u = dst_y + image_size;
-		uint8_t* dst_v = dst_u + image_size / 4;
-		image_size *= channels;
+		uint8_t* dst_v = dst_u + uv_size;
+		const size_t total_bytes = image_size * static_cast<size_t>(channels);
 
-		for (int i = 0; i < image_size; i += channels)
-			*dst_y++ = ((66 * data[0][i] + 129 * data[1][i] + 25 * data[2][i]) >> 8) + 16;
+		for (size_t i = 0; i < total_bytes; i += static_cast<size_t>(channels))
+			*dst_y++ = static_cast<uint8_t>(((66 * data[0][i] + 129 * data[1][i] + 25 * data[2][i]) >> 8) + 16);
 
-		const int stride = width * channels;
-		const int channels2 = channels * 2;
-		for (int y = 0, i = 0; y < height; y += 2, i += stride)
+		const size_t stride = w * static_cast<size_t>(channels);
+		const size_t channels2 = static_cast<size_t>(channels) * 2U;
+		for (size_t y = 0; y < half_height; ++y)
 		{
-			for (int x = 0; x < width; x += 2, i += channels2)
+			size_t i = (y * 2U) * stride;
+			for (size_t x = 0; x < half_width; ++x, i += channels2)
 			{
-				*dst_u++ = ((-38 * data[0][i] - 74 * data[1][i] + 112 * data[2][i]) >> 8) + 128;
-				*dst_v++ = ((112 * data[0][i] - 94 * data[1][i] - 18 * data[2][i]) >> 8) + 128;
+				*dst_u++ = static_cast<uint8_t>(((-38 * data[0][i] - 74 * data[1][i] + 112 * data[2][i]) >> 8) + 128);
+				*dst_v++ = static_cast<uint8_t>(((112 * data[0][i] - 94 * data[1][i] - 18 * data[2][i]) >> 8) + 128);
 			}
 		}
 	}
 
 	void bitmapRgbToYuv420(const uint8_t* data, int width, int height, int channels, uint8_t* out)
 	{
-		const uint8_t* rgb[] = {data, data + 1, data + 2};
+		if (!data || !out || width <= 0 || height <= 0 || (channels != 1 && channels < 3))
+			return;
+
+		const uint8_t* rgb[3];
 		if (channels == 1)
-			rgb[2] = rgb[1] = rgb[0];
+			rgb[0] = rgb[1] = rgb[2] = data;
+		else
+		{
+			rgb[0] = data;
+			rgb[1] = data + 1;
+			rgb[2] = data + 2;
+		}
 		colorToYuv420(rgb, width, height, channels, out);
 	}
 
 	void bitmapBgrToYuv420(const uint8_t* data, int width, int height, int channels, uint8_t* out)
 	{
-		const uint8_t* bgr[] = {data + 2, data + 1, data};
+		if (!data || !out || width <= 0 || height <= 0 || (channels != 1 && channels < 3))
+			return;
+
+		const uint8_t* bgr[3];
 		if (channels == 1)
-			bgr[0] = bgr[1] = bgr[2];
+			bgr[0] = bgr[1] = bgr[2] = data;
+		else
+		{
+			bgr[0] = data + 2;
+			bgr[1] = data + 1;
+			bgr[2] = data;
+		}
 		colorToYuv420(bgr, width, height, channels, out);
 	}
 
@@ -554,20 +613,32 @@ namespace RoxRender
 
 	void bitmapYuv420ToRgb(const uint8_t* data, int width, int height, uint8_t* out)
 	{
-		const size_t image_size = width * height;
-		const uint8_t* udata = data + image_size;
-		const uint8_t* vdata = udata + image_size / 4;
+		if (!data || !out || width <= 0 || height <= 0)
+			return;
+
+		const size_t image_size = static_cast<size_t>(width) * static_cast<size_t>(height);
 		const int half_width = width / 2;
+		const int half_height = height / 2;
+		const size_t uv_size = static_cast<size_t>(half_width) * static_cast<size_t>(half_height);
+		const uint8_t* udata = data + image_size;
+		const uint8_t* vdata = udata + uv_size;
 
 		for (int y = 0; y < height; ++y)
 		{
-			const int hidx = y / 2 * half_width;
+			const int cy = (half_height > 0) ? ((y / 2 < half_height) ? (y / 2) : (half_height - 1)) : 0;
+			const size_t hidx = static_cast<size_t>(cy) * static_cast<size_t>(half_width);
 			for (int x = 0; x < width; ++x)
 			{
 				const int y0 = (int)*data++;
-				const int idx = hidx + x / 2;
-				const int u0 = (int)udata[idx] - 128;
-				const int v0 = (int)vdata[idx] - 128;
+				int u0 = 0;
+				int v0 = 0;
+				if (half_width > 0 && half_height > 0)
+				{
+					const int cx = (x / 2 < half_width) ? (x / 2) : (half_width - 1);
+					const size_t idx = hidx + static_cast<size_t>(cx);
+					u0 = (int)udata[idx] - 128;
+					v0 = (int)vdata[idx] - 128;
+				}
 
 				const int y1 = 1192 * (y0 > 16 ? y0 - 16 : 0);
 				const int u1 = 400 * u0, u2 = 2066 * u0;

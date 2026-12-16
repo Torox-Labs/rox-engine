@@ -37,6 +37,12 @@ namespace RoxResources
 				if (!out_data)
 					return false;
 
+				if (size == 0)
+					return true;
+
+				if (!data)
+					return false;
+
 				memcpy(out_data, data, size);
 				return true;
 			}
@@ -46,10 +52,16 @@ namespace RoxResources
 				if (!out_data)
 					return false;
 
-				if (out_size + offset > size || out_size > size)
+				if (offset > size || out_size > size - offset)
 					return false;
 
-				memcpy(out_data, data + offset, size);
+				if (out_size == 0)
+					return true;
+
+				if (!data)
+					return false;
+
+				memcpy(out_data, data + offset, out_size);
 				return true;
 			}
 
@@ -109,18 +121,28 @@ namespace RoxResources
 		if (!data && size > 0)
 			return false;
 
-		if (has(name))
-			return false;
+		RoxMemory::RoxLockGuardWrite lock(m_mutex);
 
-		void* new_data = RoxMemory::alignAlloc(size, 16);
-		memcpy(new_data, data, size);
+		for (size_t i = 0; i < m_entries.size(); ++i)
+		{
+			if (m_entries[i].name == name)
+				return false;
+		}
+
+		void* new_data = nullptr;
+		if (size > 0)
+		{
+			new_data = RoxMemory::alignAlloc(size, 16);
+			if (!new_data)
+				return false;
+
+			memcpy(new_data, data, size);
+		}
 
 		Entry e;
 		e.name = name;
 		e.data = (char*)new_data;
 		e.size = size;
-
-		RoxMemory::RoxLockGuardWrite lock(m_mutex);
 
 		m_entries.push_back(e);
 		return true;
@@ -138,11 +160,27 @@ namespace RoxResources
 			if (m_entries[i].name != name)
 				continue;
 
+			if (m_entries[i].data)
+				RoxMemory::alignFree(m_entries[i].data);
+
 			m_entries.erase(m_entries.begin() + i);
 			return true;
 		}
 
 		return false;
+	}
+
+	RoxMemoryResourcesProvider::~RoxMemoryResourcesProvider()
+	{
+		RoxMemory::RoxLockGuardWrite lock(m_mutex);
+
+		for (size_t i = 0; i < m_entries.size(); ++i)
+		{
+			if (m_entries[i].data)
+				RoxMemory::alignFree(m_entries[i].data);
+		}
+
+		m_entries.clear();
 	}
 
 }

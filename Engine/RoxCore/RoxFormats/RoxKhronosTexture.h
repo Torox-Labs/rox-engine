@@ -49,7 +49,7 @@ namespace RoxFormats
         const void* data;
         std::size_t data_size;
 
-        KhronosTexture() : width(0), height(0), mipmap_count(0), data(nullptr), data_size(0) {}
+        KhronosTexture() : width(0), height(0), mipmap_count(0), pf(RGB), data(nullptr), data_size(0) {}
 
     public:
         std::size_t decodeHeader(const void* data, std::size_t size); // Returns 0 if invalid

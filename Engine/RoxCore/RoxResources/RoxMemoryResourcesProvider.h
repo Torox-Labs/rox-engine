@@ -33,12 +33,13 @@ namespace RoxResources
 	public:
 		bool add(const char* name, const void* data, size_t size);
 		bool remove(const char* name);
+		~RoxMemoryResourcesProvider();
 
 	private:
 		struct Entry
 		{
 			std::string name;
-			const char* data;
+			char* data;
 			size_t size;
 		};
 

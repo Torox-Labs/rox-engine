@@ -19,8 +19,10 @@
 #include "RoxSystem.h"
 #include "RoxPlatform.h"
 
+#include <cstdio>
 #include <iomanip>
 #include <iostream>
+#include <string>
 
 #ifdef ROX_PLATFORM_APPLE
 #elif defined(ROX_PLATFORM_WINDOWS)
@@ -72,75 +74,86 @@ RoxLogger::RoxLoggerBase &log()
 
 const char *getAppPath()
 {
-    const size_t max_path=4096;
-    static char path[max_path]="";
-    static bool has_path=false;
-    if(!has_path)
-    {
+    static const std::string path = []() -> std::string {
+        const size_t max_path=4096;
+        char buf[max_path]="";
+        (void)max_path;
+        (void)buf;
 #ifdef ROX_PLATFORM_APPLE
 #elif defined(ROX_PLATFORM_WINDOWS)
 
-        GetModuleFileNameA(0,
-                           path,
-                           max_path);
-        
-        char *last_slash=strrchr(path,
-                                 '\\');
-        if(last_slash)
-            *(last_slash+1) = 0;
-
-        for(size_t i=0;i<max_path;++i)
+        const DWORD len=GetModuleFileNameA(0,
+                                           buf,
+                                           static_cast<DWORD>(max_path));
+        if(len>0 && len<max_path)
         {
-            if(path[i]=='\\')
-                path[i]='/';
+            buf[len]=0;
+            char *last_slash=strrchr(buf,
+                                     '\\');
+            if(last_slash)
+                *(last_slash+1) = 0;
+
+            for(size_t i=0;buf[i]!=0;++i)
+            {
+                if(buf[i]=='\\')
+                    buf[i]='/';
+            }
         }
+        else
+            buf[0]=0;
 
 #elif defined(ROX_PLATFORM_EMSCRIPTEN)
 #elif defined(ROX_PLATFORM_LINUX)
 
         // Directory of the running executable, with a trailing slash
-        const ssize_t len=readlink("/proc/self/exe", path, max_path-1);
+        const ssize_t len=readlink("/proc/self/exe", buf, max_path-1);
         if(len>0)
         {
-            path[len]=0;
-            char *last_slash=strrchr(path, '/');
+            buf[len]=0;
+            char *last_slash=strrchr(buf, '/');
             if(last_slash)
                 *(last_slash+1)=0;
         }
         else
-            path[0]=0;
+            buf[0]=0;
 
 #else
 #endif
-        has_path=true;
-    }
+        return std::string(buf);
+    }();
 
-    return path;
+    return path.c_str();
 }
 
 const char *getUserPath()
 {
-    const size_t max_path=4096;
-    static char path[max_path]="";
-    static bool has_path=false;
-    if(!has_path)
+    struct UserPathCache
     {
+        bool valid;
+        std::string path;
+    };
+
+    static const UserPathCache cache = []() -> UserPathCache {
+        UserPathCache result{false, ""};
+        const size_t max_path=4096;
+        char buf[max_path]="";
+        (void)max_path;
+        (void)buf;
 #ifdef ROX_PLATFORM_WINDOWS
 
         const char *p=getenv("APPDATA");
         if(!p)
-            return 0;
+            return result;
         
-        strcpy(path,
-               p);
-        strcat(path,
-               "/");
+        snprintf(buf, max_path, "%s/", p);
 
-        for(size_t i=0;i<max_path;++i)
+        for(size_t i=0;buf[i]!=0;++i)
         {
-            if(path[i]=='\\')
-                path[i]='/';
+            if(buf[i]=='\\')
+                buf[i]='/';
         }
+        result.valid=true;
+        result.path=buf;
 
 #elif TARGET_OS_IPHONE || TARGET_IPHONE_SIMULATOR
 #elif defined(ROX_PLATFORM_LINUX)
@@ -149,7 +162,9 @@ const char *getUserPath()
         const char *xdg=getenv("XDG_DATA_HOME");
         if(xdg && xdg[0])
         {
-            snprintf(path, max_path, "%s/", xdg);
+            snprintf(buf, max_path, "%s/", xdg);
+            result.valid=true;
+            result.path=buf;
         }
         else
         {
@@ -161,16 +176,18 @@ const char *getUserPath()
             }
 
             if(!home)
-                return 0;
+                return result;
 
-            snprintf(path, max_path, "%s/.local/share/", home);
+            snprintf(buf, max_path, "%s/.local/share/", home);
+            result.valid=true;
+            result.path=buf;
         }
 
 #endif
-        has_path=true;
-    }
+        return result;
+    }();
 
-    return path;
+    return cache.valid ? cache.path.c_str() : 0;
 }
 
 #ifdef ROX_PLATFORM_WINDOWS

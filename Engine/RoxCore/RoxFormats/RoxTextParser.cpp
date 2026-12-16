@@ -99,7 +99,7 @@ namespace RoxFormats
 
     inline void removeQuotes(std::string& s)
     {
-        if (s.empty())
+        if (s.size() < 2)
             return;
 
         if (s.front() == '"' && s.back() == '"')
@@ -148,8 +148,11 @@ namespace RoxFormats
                 s.subsections.emplace_back();
                 Subsection& ss = s.subsections.back();
 
-                ss.type = std::string(text, skipWhitespacesBack(text, eq - 1));
-                removeQuotes(ss.type);
+                if (eq > 0)
+                {
+                    ss.type = std::string(text, skipWhitespacesBack(text, eq - 1));
+                    removeQuotes(ss.type);
+                }
                 eq = skipWhitespaces(text, roff, eq + 1);
                 ss.value = std::string(text + eq, roff - eq);
                 removeQuotes(ss.value);
@@ -281,6 +284,8 @@ namespace RoxFormats
 
     bool RTextParser::loadFromData(const char* text, std::size_t textSize)
     {
+        clear();
+
         if (!text)
             return false;
 
@@ -425,15 +430,18 @@ namespace RoxFormats
 
     std::size_t RTextParser::getRealTextSize(const char* text, std::size_t supposedSize)
     {
-        const char* t = text;
-        if (supposedSize != noSize)
-            while (*t && t < text + supposedSize)
-                ++t;
-        else
-            while (*t)
-                ++t;
+        if (!text)
+            return 0;
 
-        return t - text;
+        std::size_t len = 0;
+        if (supposedSize != noSize)
+            while (len < supposedSize && text[len] != '\0')
+                ++len;
+        else
+            while (text[len] != '\0')
+                ++len;
+
+        return len;
     }
 
     std::size_t RTextParser::getNextToken(const char* text, std::size_t textSize, std::size_t pos, std::size_t& tokenStartIdxOut, std::size_t& tokenSizeOut)
@@ -505,6 +513,9 @@ namespace RoxFormats
 
     std::size_t RTextParser::skipWhitespacesBack(const char* text, std::size_t pos)
     {
+        if (!text)
+            return 0;
+
         for (std::size_t i = 0; i <= pos; ++i)
         {
             if (text[pos - i] > ' ')

@@ -46,7 +46,7 @@ namespace RoxFormats
         std::size_t data_size;
 
         DirectDrawSurface() : width(0), height(0), mipmap_count(0), need_generate_mipmaps(false),
-            data(nullptr), data_size(0) {}
+            type(TEXTURE_2D), pixel_format(RGBA), data(nullptr), data_size(0) {}
 
     public:
         std::size_t decodeHeader(const void* data, std::size_t size); // Returns 0 if invalid

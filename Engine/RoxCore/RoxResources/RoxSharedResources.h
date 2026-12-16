@@ -20,6 +20,7 @@
 #include <map>
 #include <string>
 #include <algorithm>
+#include <cctype>
 
 namespace RoxResources
 {
@@ -152,7 +153,7 @@ namespace RoxResources
 
 				std::string nameStr(name);
 				if (m_force_lowercase)
-					std::transform(nameStr.begin(), nameStr.end(), nameStr.begin(), [](char c) { return std::tolower(c); });
+					std::transform(nameStr.begin(), nameStr.end(), nameStr.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
 				std::pair<resources_map_iterator, bool> ir = m_res_map.insert(std::make_pair(nameStr, (ResHolder*)0));
 				if (ir.second)
@@ -247,7 +248,7 @@ namespace RoxResources
 
 				std::string nameStr(name);
 				if (m_force_lowercase)
-					std::transform(nameStr.begin(), nameStr.end(), nameStr.begin(), ::tolower);
+					std::transform(nameStr.begin(), nameStr.end(), nameStr.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
 				resources_map_iterator it = m_res_map.find(nameStr);
 				if (it == m_res_map.end() || !it->second)

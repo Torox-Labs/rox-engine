@@ -14,7 +14,7 @@ namespace RoxMemory
 class RoxTmpBuffers
 {
 private:
-    void allocate(size_t size)
+    bool allocate(size_t size)
     {
         if(size>m_alloc_size)
         {
@@ -22,36 +22,65 @@ private:
                 RoxLogger::log()<<"tmp buf resized from "<<m_alloc_size<<" to "<<size<<", ";
 
             if(m_data)
+            {
                 alignFree(m_data);
+                m_data=0;
+                m_alloc_size=0;
+            }
 
             m_data=(char *)alignAlloc(size,16);
+            if(!m_data)
+            {
+                m_size=0;
+                m_ref_count=0;
+                return false;
+            }
             m_alloc_size=size;
 
             if(m_allocate_log_enabled)
-                RoxLogger::log()<<getTotalSize()<<" in "<<m_buffers.size()<<" buffers total\n";
+                RoxLogger::log()<<getTotalSizeUnlocked()<<" in "<<m_buffers.size()<<" buffers total\n";
         }
 
         m_size=size;
-        m_used=true;
+        m_ref_count=1;
+        return true;
     }
 
-    bool isUsed() const { return m_used; }
+    bool isUsed() const { return m_ref_count>0; }
     size_t getActualSize() const { return m_alloc_size; }
+
+    static size_t getTotalSizeUnlocked()
+    {
+        size_t size=0;
+        for(buffers_list::iterator it=m_buffers.begin();it!=m_buffers.end();++it)
+        {
+            RoxTmpBuffers &buffer = *it;
+            size+=buffer.m_alloc_size;
+        }
+
+        return size;
+    }
 
 public:
     size_t getSize() const { return m_size; }
+
+    void addRef()
+    {
+        RoxLockGuard guard(m_mutex);
+        ++m_ref_count;
+    }
 
     void free()
     {
         RoxLockGuard guard(m_mutex);
 
-        m_size=0;
-        m_used=false;
+        if(m_ref_count>0 && --m_ref_count==0)
+            m_size=0;
     }
 
     void *getData(size_t offset)
     {
-        if(offset>=m_size)
+        if(!m_data || offset>=m_size)
             return 0;
 
         return m_data+offset;
@@ -59,7 +88,7 @@ public:
 
     const void *getData(size_t offset) const
     {
-        if(offset>=m_size)
+        if(!m_data || offset>=m_size)
             return 0;
 
         return m_data+offset;
@@ -67,7 +96,13 @@ public:
 
     bool copyTo(void *data,size_t size,size_t offset) const
     {
-        if(size+offset>m_size)
+        if(offset>m_size || size>m_size-offset)
+            return false;
+
+        if(size==0)
+            return true;
+
+        if(!data || !m_data)
             return false;
 
         memcpy(data,m_data+offset,size);
@@ -76,7 +111,13 @@ public:
 
     bool copyFrom(const void *data,size_t size,size_t offset)
     {
-        if(size+offset>m_size)
+        if(offset>m_size || size>m_size-offset)
+            return false;
+
+        if(size==0)
+            return true;
+
+        if(!data || !m_data)
             return false;
 
         memcpy(m_data+offset,data,size);
@@ -85,7 +126,10 @@ public:
 
     static RoxTmpBuffers *allocate_new(size_t size)
     {
-        m_mutex.lock();
+        if(!size)
+            return 0;
+
+        RoxLockGuard guard(m_mutex);
 
         RoxTmpBuffers* min_suit_buf=0;
         RoxTmpBuffers* max_buf=0;
@@ -109,23 +153,18 @@ public:
         }
 
         if(min_suit_buf)
-        {
-            m_mutex.unlock();
-            min_suit_buf->allocate(size);
-            return min_suit_buf;
-        }
+            return min_suit_buf->allocate(size) ? min_suit_buf : 0;
 
         if(max_buf)
-        {
-            m_mutex.unlock();
-            max_buf->allocate(size);
-            return max_buf;
-        }
+            return max_buf->allocate(size) ? max_buf : 0;
 
-        m_buffers.push_back(RoxTmpBuffers());
+        m_buffers.emplace_back();
         RoxTmpBuffers* result=&m_buffers.back();
-        m_mutex.unlock();
-        m_buffers.back().allocate(size);
+        if(!result->allocate(size))
+        {
+            m_buffers.pop_back();
+            return 0;
+        }
 
         if(m_allocate_log_enabled) RoxLogger::log()<<"new tmp buf allocated ("<<m_buffers.size()<<" total)\n";
 
@@ -154,37 +193,83 @@ public:
     static size_t getTotalSize()
     {
         RoxLockGuard guard(m_mutex);
-
-        size_t size=0;
-        for(buffers_list::iterator it=m_buffers.begin();it!=m_buffers.end();++it)
-        {
-            RoxTmpBuffers &buffer = *it;
-            size+=buffer.m_alloc_size;
-        }
-
-        return size;
+        return getTotalSizeUnlocked();
     }
 
-    static void enableAllocLog(bool enable) { m_allocate_log_enabled=enable; }
+    static void enableAllocLog(bool enable)
+    {
+        RoxLockGuard guard(m_mutex);
+        m_allocate_log_enabled=enable;
+    }
 
-    RoxTmpBuffers(): m_used(false),m_data(0),m_size(0),m_alloc_size(0) {}
+    RoxTmpBuffers(): m_ref_count(0),m_data(0),m_size(0),m_alloc_size(0) {}
+    RoxTmpBuffers(const RoxTmpBuffers &) = delete;
+    RoxTmpBuffers &operator=(const RoxTmpBuffers &) = delete;
+    ~RoxTmpBuffers()
+    {
+        if(m_data)
+        {
+            alignFree(m_data);
+            m_data=0;
+        }
+    }
 
 private:
-    bool m_used;
+    size_t m_ref_count;
     char *m_data;
     size_t m_size;
     size_t m_alloc_size;
 
 private:
     typedef std::list<RoxTmpBuffers> buffers_list;
-    static buffers_list m_buffers;
-    static bool m_allocate_log_enabled;
     static RoxMutex m_mutex;
+    static bool m_allocate_log_enabled;
+    static buffers_list m_buffers;
 };
 
-RoxTmpBuffers::buffers_list RoxTmpBuffers::m_buffers;
-bool RoxTmpBuffers::m_allocate_log_enabled=false;
 RoxMutex RoxTmpBuffers::m_mutex;
+bool RoxTmpBuffers::m_allocate_log_enabled=false;
+RoxTmpBuffers::buffers_list RoxTmpBuffers::m_buffers;
+
+RoxTmpBufferRef::RoxTmpBufferRef(const RoxTmpBufferRef &other): m_buf(other.m_buf)
+{
+    if(m_buf)
+        m_buf->addRef();
+}
+
+RoxTmpBufferRef &RoxTmpBufferRef::operator=(const RoxTmpBufferRef &other)
+{
+    if(this==&other || m_buf==other.m_buf)
+        return *this;
+
+    free();
+    m_buf=other.m_buf;
+    if(m_buf)
+        m_buf->addRef();
+
+    return *this;
+}
+
+RoxTmpBufferRef::RoxTmpBufferRef(RoxTmpBufferRef &&other) noexcept: m_buf(other.m_buf)
+{
+    other.m_buf=0;
+}
+
+RoxTmpBufferRef &RoxTmpBufferRef::operator=(RoxTmpBufferRef &&other) noexcept
+{
+    if(this==&other)
+        return *this;
+
+    free();
+    m_buf=other.m_buf;
+    other.m_buf=0;
+    return *this;
+}
+
+RoxTmpBufferRef::~RoxTmpBufferRef()
+{
+    free();
+}
 
 void *RoxTmpBufferRef::getData(size_t offset) const
 {
@@ -242,7 +327,9 @@ size_t RoxTmpBufferScoped::getSize() const { return m_buf?m_buf->getSize():0;}
 bool RoxTmpBufferScoped::copyFrom(const void*data,size_t size,size_t offset) { return m_buf?m_buf->copyFrom(data,size,offset):false; }
 bool RoxTmpBufferScoped::copyTo(void*data,size_t size,size_t offset) const { return m_buf?m_buf->copyTo(data,size,offset):false; }
 
-RoxTmpBufferScoped::RoxTmpBufferScoped(size_t size): m_buf(RoxTmpBuffers::allocate_new(size)) {}
+RoxTmpBufferScoped::RoxTmpBufferScoped(size_t size): m_buf(size ? RoxTmpBuffers::allocate_new(size) : 0) {}
+RoxTmpBufferScoped::RoxTmpBufferScoped(const RoxTmpBufferRef &buf): m_buf(buf.m_buf) { if(m_buf) m_buf->addRef(); }
+RoxTmpBufferScoped::RoxTmpBufferScoped(RoxTmpBufferRef &&buf) noexcept: m_buf(buf.m_buf) { buf.m_buf=0; }
 void RoxTmpBufferScoped::free() { if(m_buf) m_buf->free(); m_buf=0; }
 RoxTmpBufferScoped::~RoxTmpBufferScoped() { if(m_buf) m_buf->free(); }
 

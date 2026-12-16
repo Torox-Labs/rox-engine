@@ -41,7 +41,13 @@ public:
 
     bool test(const void*data,size_t size)
     {
-        if(size>m_size-m_offset)
+        if(size==0)
+            return true;
+
+        if(!data || !m_data)
+            return false;
+
+        if(m_offset>m_size || size>m_size-m_offset)
         {
             //m_offset=m_size;
             return false;

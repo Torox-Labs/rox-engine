@@ -30,11 +30,12 @@ public:
 
 public:
     RoxTmpBufferRef(): m_buf(0) {}
-    RoxTmpBufferRef(size_t size)
-    {
-        m_buf=0;
-        allocate(size);
-    }
+    RoxTmpBufferRef(size_t size): m_buf(0) { allocate(size); }
+    RoxTmpBufferRef(const RoxTmpBufferRef &other);
+    RoxTmpBufferRef &operator=(const RoxTmpBufferRef &other);
+    RoxTmpBufferRef(RoxTmpBufferRef &&other) noexcept;
+    RoxTmpBufferRef &operator=(RoxTmpBufferRef &&other) noexcept;
+    ~RoxTmpBufferRef();
 
 private:
     RoxTmpBuffers* m_buf;
@@ -55,7 +56,8 @@ public:
 
 public:
     RoxTmpBufferScoped(size_t size);
-    RoxTmpBufferScoped(const RoxTmpBufferRef &buf): m_buf(buf.m_buf) {}
+    RoxTmpBufferScoped(const RoxTmpBufferRef &buf);
+    RoxTmpBufferScoped(RoxTmpBufferRef &&buf) noexcept;
     ~RoxTmpBufferScoped();
 
 private:

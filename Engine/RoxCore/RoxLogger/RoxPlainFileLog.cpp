@@ -19,6 +19,9 @@ namespace RoxLogger
 
 void RoxPlainFileLog::output(const char *str)
 {
+    if(m_file_name.empty())
+        return;
+
     if(FILE *f=fopen(m_file_name.c_str(),"a+"))
     {
         fprintf(f,"%s",str?str:"NULL");
@@ -28,6 +31,12 @@ void RoxPlainFileLog::output(const char *str)
 
 bool RoxPlainFileLog::open(const char *file_name,bool clear)
 {
+    if(!file_name || !file_name[0])
+    {
+        m_file_name.clear();
+        return false;
+    }
+
     if(FILE *f=fopen(file_name,clear?"w+":"a+"))
     {
         fclose(f);

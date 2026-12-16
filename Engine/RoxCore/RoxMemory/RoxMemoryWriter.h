@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <string>
 
 namespace RoxMemory
@@ -23,8 +24,23 @@ public:
     bool writeString(const std::string &s) { return writeString<unsigned short>(s); }
     template<typename t> bool writeString(const std::string &s)
     {
+        if(s.length()>static_cast<size_t>(std::numeric_limits<t>::max()))
+            return false;
+
+        if(m_data)
+        {
+            if(m_offset>m_size || sizeof(t)>m_size-m_offset || s.length()>m_size-m_offset-sizeof(t))
+                return false;
+        }
+
         t len=(t)s.length();
-        return write(&len,sizeof(t)) && write(s.c_str(),len);
+        if(!write(&len,sizeof(t)))
+            return false;
+
+        if(len==0)
+            return true;
+
+        return write(s.c_str(),len);
     }
 
     bool write(const void *data,size_t size)
@@ -32,7 +48,10 @@ public:
         if(!data || !size)
             return false;
 
-        if(size>m_size-m_offset)
+        if(m_offset>std::numeric_limits<size_t>::max()-size)
+            return false;
+
+        if(m_offset>m_size || size>m_size-m_offset)
         {
             if(m_data)
                 return false;
