@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstring>
 #include <vector>
 
@@ -52,7 +53,7 @@ public:
         if (!tag || !*tag || has(tag))
             return;
 
-        m_inds.push_back((unsigned short)m_buf.size());
+        m_inds.push_back(m_buf.size());
         const char* c = tag;
         do m_buf.push_back(*c); while (*c++);
     }
@@ -72,7 +73,7 @@ public:
 
         m_inds.push_back(0);
         char c;
-        unsigned short idx = 0;
+        size_t idx = 0;
         while (++idx, c = *str++)
         {
             if (c == delimiter)
@@ -88,7 +89,7 @@ public:
 
 private:
     std::vector<char> m_buf;
-    std::vector<unsigned short> m_inds;
+    std::vector<size_t> m_inds;
 };
 
 }

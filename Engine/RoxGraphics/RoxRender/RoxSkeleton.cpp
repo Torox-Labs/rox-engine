@@ -72,12 +72,15 @@ int RoxSkeleton::addBone(const char *name,const RoxMath::Vector3 &pos,const RoxM
 
 void RoxSkeleton::baseUpdateBone(int idx)
 {
+    if(idx<0 || idx>=(int)m_bones.size())
+        return;
+
     const bone &b=m_bones[idx];
-    if(b.parent>=0)
+    if(b.parent>=0 && b.parent<(int)m_bones.size())
     {
         m_pos_tr[idx]=m_pos_tr[b.parent] + m_rot_tr[b.parent].rotate(b.pos+b.offset);
 
-        if(m_rot_org.empty())
+        if(m_rot_org.empty() || idx>=(int)m_rot_org.size())
             m_rot_tr[idx]=m_rot_tr[b.parent]*b.rot;
         else
             m_rot_tr[idx]=m_rot_tr[b.parent]*(m_rot_org[idx].offset*b.rot);
@@ -85,7 +88,7 @@ void RoxSkeleton::baseUpdateBone(int idx)
     else
     {
         m_pos_tr[idx]=b.pos+b.offset;
-        if(m_rot_org.empty())
+        if(m_rot_org.empty() || idx>=(int)m_rot_org.size())
             m_rot_tr[idx]=b.rot;
         else
             m_rot_tr[idx]=m_rot_org[idx].offset*b.rot;
@@ -94,33 +97,40 @@ void RoxSkeleton::baseUpdateBone(int idx)
 
 void RoxSkeleton::updateBone(int idx)
 {
+    if(idx<0 || idx>=(int)m_bones.size())
+        return;
+
     bone &b=m_bones[idx];
-    if(b.bound_idx>=0)
+    if(b.bound_idx>=0 && b.bound_idx<(int)m_bounds.size())
     {
         const bound &bnd=m_bounds[b.bound_idx];
-
-        const RoxMath::Vector3 prev_pos=b.pos;
-        const RoxMath::Quaternion prev_rot=b.rot;
-
-        const bone &src=m_bones[bnd.src];
-
-        if(bnd.pos)
-            b.pos+=src.pos*bnd.k;
-
-        if(bnd.rot)
+        if(bnd.src>=0 && bnd.src<(int)m_bones.size())
         {
-            RoxMath::Quaternion tmp=src.rot;
-            tmp.applyWeight(bnd.k);
-            b.rot=(b.rot*tmp).normalize();
+            const RoxMath::Vector3 prev_pos=b.pos;
+            const RoxMath::Quaternion prev_rot=b.rot;
+
+            const bone &src=m_bones[bnd.src];
+
+            if(bnd.pos)
+                b.pos+=src.pos*bnd.k;
+
+            if(bnd.rot)
+            {
+                RoxMath::Quaternion tmp=src.rot;
+                tmp.applyWeight(bnd.k);
+                b.rot=(b.rot*tmp).normalize();
+            }
+            baseUpdateBone(idx);
+            b.pos=prev_pos;
+            b.rot=prev_rot;
         }
-        baseUpdateBone(idx);
-        b.pos=prev_pos;
-        b.rot=prev_rot;
+        else
+            baseUpdateBone(idx);
     }
     else
         baseUpdateBone(idx);
 
-    if(b.ik_idx>=0)
+    if(b.ik_idx>=0 && b.ik_idx<(int)m_iks.size())
         updateIk(b.ik_idx);
 }
 
@@ -217,7 +227,8 @@ int RoxSkeleton::addIk(int target_bone_idx,int effect_bone_idx,int count,float f
     k.count=count;
     k.fact=fact;
 
-    m_bones[target_bone_idx].ik_idx=(short)ik_idx;
+    if(target_bone_idx>=0 && target_bone_idx<(int)m_bones.size())
+        m_bones[target_bone_idx].ik_idx=(short)ik_idx;
 
     return ik_idx;
 }
@@ -275,7 +286,8 @@ bool RoxSkeleton::addBound(int bone_idx,int src_bone_idx,float k,bool pos,bool r
     if((!pos && !rot) || fabsf(k)<0.001f)
         return false;
 
-    m_bones[bone_idx].bound_idx=(short)m_bounds.size();
+    if(bone_idx>=0 && bone_idx<(int)m_bones.size())
+        m_bones[bone_idx].bound_idx=(short)m_bounds.size();
     m_bounds.resize(m_bounds.size()+1);
     bound &b=m_bounds.back();
     b.src=src_bone_idx;
@@ -312,7 +324,14 @@ inline void restrict_angle(float &a,float from,float to)
 
 void RoxSkeleton::updateIk(int idx)
 {
+    if(idx<0 || idx>=(int)m_iks.size())
+        return;
+
     const ik &k=m_iks[idx];
+    const int bones_count=(int)m_bones.size();
+    if(k.target<0 || k.target>=bones_count || k.eff<0 || k.eff>=bones_count)
+        return;
+
     const RoxMath::Vector3 target_pos=m_pos_tr[k.target];
 
     for(int i=0;i<k.count;++i)
@@ -320,6 +339,9 @@ void RoxSkeleton::updateIk(int idx)
         for(int j=0;j<(int)k.links.size();++j)
         {
             const int lnk_idx=k.links[j].idx;
+            if(lnk_idx<0 || lnk_idx>=bones_count)
+                continue;
+
             bone &lnk=m_bones[lnk_idx];
 
             const RoxMath::Vector3 target_dir=(target_pos-m_pos_tr[lnk_idx]).normalize();
@@ -333,10 +355,13 @@ void RoxSkeleton::updateIk(int idx)
             if(k.links[j].limit==limit_x && k.links.size()==2 && k.links[1].limit==limit_no)
             {
                 const ik_link &l0=k.links[0];
+                const int l1_idx=k.links[1].idx;
+                if(l0.idx<0 || l0.idx>=bones_count || l1_idx<0 || l1_idx>=bones_count)
+                    continue;
 
-                const float target_lsq=(target_pos-m_pos_tr[k.links[1].idx]).lengthSq();
+                const float target_lsq=(target_pos-m_pos_tr[l1_idx]).lengthSq();
                 const float l0_lsq=(m_pos_tr[k.eff]-m_pos_tr[l0.idx]).lengthSq();
-                const float l1_lsq=(m_pos_tr[l0.idx]-m_pos_tr[k.links[1].idx]).lengthSq();
+                const float l1_lsq=(m_pos_tr[l0.idx]-m_pos_tr[l1_idx]).lengthSq();
 
                 const float l0l1=sqrtf(l0_lsq)+sqrtf(l1_lsq);
                 if(l0l1*l0l1>target_lsq)

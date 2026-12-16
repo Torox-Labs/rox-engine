@@ -137,7 +137,7 @@ namespace RoxRender
 		ID3D11Texture2D* getDx11TexID() const;
 
 	public:
-		RoxTexture(): m_tex(-1), m_width(0), m_height(0), m_is_cubemap(false), m_filter_set(false), m_aniso_set(false),
+		RoxTexture(): m_tex(-1), m_width(0), m_height(0), m_format(COLOR_RGBA), m_is_cubemap(false), m_filter_set(false), m_aniso_set(false),
 		           m_aniso(0), m_filter_min(FILTER_LINEAR), m_filter_mag(FILTER_LINEAR), m_filter_mip(FILTER_LINEAR)
 		{
 		}
