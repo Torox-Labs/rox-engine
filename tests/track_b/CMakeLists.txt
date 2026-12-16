@@ -1,0 +1,5 @@
+foreach(_sub_dir IN ITEMS b1 b2 b3)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_sub_dir}/CMakeLists.txt")
+        add_subdirectory("${_sub_dir}")
+    endif()
+endforeach()

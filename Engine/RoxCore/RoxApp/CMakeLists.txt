@@ -1,8 +1,8 @@
 # ====== Define Sources ======
 if(APPLE)
-file(GLOB_RECURSE APP_SRC "*.cpp" "*.mm" "*.h")
+file(GLOB_RECURSE APP_SRC CONFIGURE_DEPENDS "*.cpp" "*.mm" "*.h")
 else()
-file(GLOB_RECURSE APP_SRC "*.cpp" "*.h")
+file(GLOB_RECURSE APP_SRC CONFIGURE_DEPENDS "*.cpp" "*.h")
 endif()
 
 # ====== Add Library ======
@@ -15,7 +15,8 @@ target_include_directories(RoxApp
 )
 
 # ====== Link Interface Libraries ======
-target_link_libraries(RoxApp PRIVATE GLAD)
+target_compile_features(RoxApp PUBLIC cxx_std_17)
+target_link_libraries(RoxApp PRIVATE GLAD rox_sanitizer_options rox_engine_warnings)
 
 # ====== Linux (X11 + GLX) ======
 # Only Xlib is needed at build time. OpenGL/GLX is loaded at runtime from
@@ -34,7 +35,7 @@ set_target_properties(RoxApp PROPERTIES
 )
 
 # ====== Organize Sources in IDE ======
-source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${SYSTEM_SRC})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${APP_SRC})
 
 # ====== Set Folder Properties for Visual Studio ======
 # This nests 'system' under 'Graphics' in the solution

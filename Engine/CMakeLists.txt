@@ -52,6 +52,12 @@ if(WIN32)
     )
 endif()
 
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    rox_sanitizer_options
+    rox_engine_warnings
+)
+
 # ====== Organize Sources in IDE ======
 # (Optional) You can remove or adjust this if not used
 # source_group(TREE ${CMAKE_SOURCE_DIR} PREFIX "Graphics" FILES ${SRC_FILES})
