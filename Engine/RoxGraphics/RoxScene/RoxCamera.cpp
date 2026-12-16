@@ -76,6 +76,10 @@ void RoxCamera::setRot(RoxMath::AngleDeg yaw, RoxMath::AngleDeg pitch, RoxMath::
 void RoxCamera::setRot(const RoxMath::Vector3& dir)
 {
     const float eps = 1.0e-6f;
+    const float len_sq = dir.lengthSq();
+    if (!std::isfinite(len_sq) || len_sq <= eps * eps)
+        return;
+
     const RoxMath::Vector3 v = RoxMath::Vector3::normalize(dir);
     const float xz_sqdist = v.x * v.x + v.z * v.z;
 
@@ -99,12 +103,15 @@ const RoxMath::Matrix4& RoxCamera::getViewMatrix() const
 
 const RoxMath::RoxFrustum& RoxCamera::getFrustum() const
 {
-    if (m_recalc_frustum)
+    const RoxRender::RoxTransform& tr = RoxRender::RoxTransform::get();
+    const uint64_t orientation_rev = tr.getOrientationRevision();
+    if (m_recalc_frustum || m_orientation_revision != orientation_rev)
     {
         m_recalc_frustum = false;
+        m_orientation_revision = orientation_rev;
 
-        if (RoxRender::RoxTransform::get().hasOrientationMatrix())
-            m_frustum = RoxMath::RoxFrustum(getViewMatrix() * getProjMatrix() * RoxRender::RoxTransform::get().getOrientationMatrix());
+        if (tr.hasOrientationMatrix())
+            m_frustum = RoxMath::RoxFrustum(getViewMatrix() * getProjMatrix() * tr.getOrientationMatrix());
         else
             m_frustum = RoxMath::RoxFrustum(getViewMatrix() * getProjMatrix());
     }

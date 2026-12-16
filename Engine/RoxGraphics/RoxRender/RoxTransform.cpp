@@ -21,6 +21,7 @@ void RoxTransform::setOrientationMatrix(const RoxMath::Matrix4 &mat)
 {
     m_orientation=mat;
     m_has_orientation=true;
+    m_orientation_revision.fetch_add(1, std::memory_order_release);
     setProjectionMatrix(m_projection);
 }
 

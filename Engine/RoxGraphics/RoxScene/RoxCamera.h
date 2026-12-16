@@ -20,6 +20,7 @@
 #include "RoxMath/RoxQuaternion.h"
 #include "RoxMath/RoxFrustum.h"
 #include "RoxMath/RoxRay.h"
+#include <cstdint>
 
 namespace RoxScene
 {
@@ -51,7 +52,7 @@ namespace RoxScene
         RoxMath::Ray screenToRay(float mouse_x, float mouse_y, float viewport_w, float viewport_h) const;
 
     public:
-        RoxCamera() : m_recalc_view(true), m_recalc_frustum(true)
+        RoxCamera() : m_recalc_view(true), m_recalc_frustum(true), m_orientation_revision(0)
         {
         }
 
@@ -70,6 +71,7 @@ namespace RoxScene
         // Flags for recalculation
         mutable bool m_recalc_view;
         mutable bool m_recalc_frustum;
+        mutable uint64_t m_orientation_revision;
     };
 
     typedef RoxProxy<RoxCamera> RoxCameraProxy;
