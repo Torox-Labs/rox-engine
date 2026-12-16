@@ -100,6 +100,7 @@ public:
 
     std::vector<VertexBufferCall> createdVertexBuffers;
     std::vector<int> updatedVertexBuffers;
+    std::vector<unsigned char> lastUpdatedVboBytes;
     std::vector<int> getVertexDataCalls;
     std::vector<int> removedVertexBuffers;
     std::vector<IndexBufferCall> createdIndexBuffers;
@@ -164,11 +165,16 @@ public:
         removedUniformBuffers.push_back(uniformBuffer);
     }
 
-    int createVertexBuffer(const void*, uint stride, uint count,
+    int createVertexBuffer(const void* data, uint stride, uint count,
                            RoxRender::RoxVBO::USAGE_HINT usage) override
     {
         const int id = nextVboId++;
         createdVertexBuffers.push_back(VertexBufferCall{id, stride, count, usage});
+        if (data && stride > 0 && count > 0)
+        {
+            const unsigned char* bytes = static_cast<const unsigned char*>(data);
+            lastUpdatedVboBytes.assign(bytes, bytes + static_cast<size_t>(stride) * static_cast<size_t>(count));
+        }
         return id;
     }
 
@@ -177,9 +183,23 @@ public:
         setVertexLayoutCalls.push_back(idx);
     }
 
-    void updateVertexBuffer(int idx, const void*) override
+    void updateVertexBuffer(int idx, const void* data) override
     {
         updatedVertexBuffers.push_back(idx);
+        if (data)
+        {
+            for (size_t i = 0; i < createdVertexBuffers.size(); ++i)
+            {
+                if (createdVertexBuffers[i].id == idx)
+                {
+                    const size_t byteSize = static_cast<size_t>(createdVertexBuffers[i].stride) *
+                                            static_cast<size_t>(createdVertexBuffers[i].count);
+                    const unsigned char* bytes = static_cast<const unsigned char*>(data);
+                    lastUpdatedVboBytes.assign(bytes, bytes + byteSize);
+                    break;
+                }
+            }
+        }
     }
 
     bool getVertexData(int idx, void*) override
@@ -230,10 +250,18 @@ public:
         call.dataPtrs.push_back(data);
         if (data && format == RoxRender::RoxTexture::COLOR_BGRA && width > 0 && height > 0)
         {
-            const size_t bpp = 4;
-            const size_t n = static_cast<size_t>(width) * static_cast<size_t>(height) * bpp;
+            const int mips = (mipCount <= 0) ? 1 : mipCount;
+            size_t totalBytes = 0;
+            uint w = width;
+            uint h = height;
+            for (int m = 0; m < mips; ++m)
+            {
+                totalBytes += static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+                w = w > 1 ? w / 2 : 1;
+                h = h > 1 ? h / 2 : 1;
+            }
             const unsigned char* bytes = static_cast<const unsigned char*>(data);
-            call.face0Bytes.assign(bytes, bytes + n);
+            call.face0Bytes.assign(bytes, bytes + totalBytes);
         }
         createdTextures.push_back(call);
         return nextTexId++;
@@ -251,6 +279,19 @@ public:
         call.mipCount = mipCount;
         for (int i = 0; i < 6; ++i)
             call.dataPtrs.push_back(data ? data[i] : nullptr);
+        if (data && data[0] && format == RoxRender::RoxTexture::COLOR_BGRA && width > 0)
+        {
+            const int mips = (mipCount <= 0) ? 1 : mipCount;
+            size_t totalBytes = 0;
+            uint w = width;
+            for (int m = 0; m < mips; ++m)
+            {
+                totalBytes += static_cast<size_t>(w) * static_cast<size_t>(w) * 4u;
+                w = w > 1 ? w / 2 : 1;
+            }
+            const unsigned char* bytes = static_cast<const unsigned char*>(data[0]);
+            call.face0Bytes.assign(bytes, bytes + totalBytes);
+        }
         createdTextures.push_back(call);
         return nextTexId++;
     }

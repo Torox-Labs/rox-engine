@@ -14,6 +14,9 @@
 
 #include "RoxDebugDraw.h"
 
+#include <algorithm>
+#include <limits>
+
 namespace RoxRender
 {
 
@@ -101,6 +104,18 @@ void RoxDebugDraw::addAabb(const RoxMath::Aabb &box,const RoxMath::Vector4 &colo
 
 void RoxDebugDraw::draw() const
 {
+    const size_t point_count = m_point_vertices.size();
+    const size_t line_count = m_line_vertices.size();
+    const size_t tri_count = m_tri_vertices.size();
+    if (point_count > std::numeric_limits<size_t>::max() - line_count)
+        return;
+    const size_t pt_plus_line = point_count + line_count;
+    if (pt_plus_line > std::numeric_limits<size_t>::max() - tri_count)
+        return;
+    const size_t total = pt_plus_line + tri_count;
+    if (!total || total > static_cast<size_t>(std::numeric_limits<int>::max()))
+        return;
+
     if(!m_initialised)
     {
         m_vbo.setColors(sizeof(float)*3,4);
@@ -111,39 +126,50 @@ void RoxDebugDraw::draw() const
         m_initialised=true;
     }
 
+    if (total > static_cast<size_t>(m_vbo_capacity))
+    {
+        const size_t doubled = static_cast<size_t>(m_vbo_capacity) * 2u;
+        const size_t max_cap = static_cast<size_t>(std::numeric_limits<int>::max());
+        const size_t new_cap = std::min(std::max(total, doubled), max_cap);
+        m_vbo_capacity = static_cast<unsigned int>(new_cap);
+        m_upload_buf.resize(m_vbo_capacity);
+    }
+
+    size_t write_pos = 0;
+    if (point_count > 0)
+    {
+        std::copy(m_point_vertices.begin(), m_point_vertices.end(), m_upload_buf.begin() + write_pos);
+        write_pos += point_count;
+    }
+    if (line_count > 0)
+    {
+        std::copy(m_line_vertices.begin(), m_line_vertices.end(), m_upload_buf.begin() + write_pos);
+        write_pos += line_count;
+    }
+    if (tri_count > 0)
+    {
+        std::copy(m_tri_vertices.begin(), m_tri_vertices.end(), m_upload_buf.begin() + write_pos);
+    }
+
+    if (!m_vbo.setVertexData(m_upload_buf.data(), sizeof(Vertex), m_vbo_capacity, RoxVBO::DYNAMIC_DRAW))
+    {
+        m_vbo_capacity = 0;
+        return;
+    }
+
     m_shader.bind();
+    m_vbo.bind();
 
-    if(!m_point_vertices.empty())
-    {
-//#ifndef OPENGL_ES
-        //glPointSize(m_point_size);
-//#endif
-        m_vbo.setElementType(RoxVBO::POINTS);
-        m_vbo.setVertexData(&m_point_vertices[0],sizeof(Vertex),int(m_point_vertices.size()));
-        m_vbo.bind();
-        m_vbo.draw();
-        m_vbo.unbind();
-    }
+    if (point_count > 0)
+        RoxVBO::draw(0, static_cast<unsigned int>(point_count), RoxVBO::POINTS);
 
-    if(!m_line_vertices.empty())
-    {
-        //glLineWidth(m_line_width);
-        m_vbo.setElementType(RoxVBO::LINES);
-        m_vbo.setVertexData(&m_line_vertices[0],sizeof(Vertex),int(m_line_vertices.size()));
-        m_vbo.bind();
-        m_vbo.draw();
-        m_vbo.unbind();
-    }
+    if (line_count > 0)
+        RoxVBO::draw(static_cast<unsigned int>(point_count), static_cast<unsigned int>(line_count), RoxVBO::LINES);
 
-    if(!m_tri_vertices.empty())
-    {
-        m_vbo.setElementType(RoxVBO::TRIANGLES);
-        m_vbo.setVertexData(&m_tri_vertices[0],sizeof(Vertex),int(m_tri_vertices.size()));
-        m_vbo.bind();
-        m_vbo.draw();
-        m_vbo.unbind();
-    }
+    if (tri_count > 0)
+        RoxVBO::draw(static_cast<unsigned int>(pt_plus_line), static_cast<unsigned int>(tri_count), RoxVBO::TRIANGLES);
 
+    m_vbo.unbind();
     m_shader.unbind();
 }
 
@@ -151,6 +177,8 @@ void RoxDebugDraw::release()
 {
     m_vbo.release();
     m_shader.release();
+    m_upload_buf.clear();
+    m_vbo_capacity = 0;
     m_initialised=false;
 }
 
