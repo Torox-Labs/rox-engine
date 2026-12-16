@@ -35,7 +35,7 @@ bool RoxFrustum::testIntersect(const Vector3 &v) const
     for(int i=0;i<6;++i)
     {
         const plane &p=m_planes[i];
-        if((p.n.dot(p.n*p.d+v) )< -eps)
+        if (p.n.dot(v) + p.d < -eps)
             return false;
     }
 

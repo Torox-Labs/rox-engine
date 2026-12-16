@@ -141,7 +141,7 @@ Matrix4 &Matrix4::ortho(float left,float right,float bottom,float top,float near
     const float dy=top-bottom;
     const float dz=far-near;
 
-    const float eps=0.01f;
+    const float eps=1.0e-6f;
     if(fabsf(dx)<eps || fabsf(dy)<eps || fabsf(dz)<eps)
         return identity();
 
@@ -210,43 +210,7 @@ Matrix4 &Matrix4::transpose()
 
 Quaternion Matrix4::get_rot() const
 {
-    Quaternion q;
-
-    const float tr=m[0][0]+m[1][1]+m[2][2];
-    if(tr>0.0f)
-    {
-        const float s=2.0f*sqrtf(tr+1.0f);
-        q.v.x=(m[1][2]-m[2][1])/s;
-        q.v.y=(m[2][0]-m[0][2])/s;
-        q.v.z=(m[0][1]-m[1][0])/s;
-        q.w=0.25f*s;
-    }
-    else if((m[0][0]>m[1][1]) && (m[0][0]>m[2][2]))
-    {
-        const float s=2.0f*sqrtf(m[0][0]-m[1][1]-m[2][2]+1.0f);
-        q.v.x=0.25f*s;
-        q.v.y=(m[1][0]+m[0][1])/s;
-        q.v.z=(m[2][0]+m[0][2])/s;
-        q.w=(m[1][2]-m[2][1])/s;
-    }
-    else if(m[1][1]>m[2][2])
-    {
-        const float s=2.0f*sqrtf(m[1][1]-m[0][0]-m[2][2]+1.0f);
-        q.v.x=(m[1][0]+m[0][1])/s;
-        q.v.y=0.25f*s;
-        q.v.z=(m[2][1]+m[1][2])/s;
-        q.w=(m[2][0]-m[0][2])/s;
-    }
-    else
-    {
-        const float s=2.0f*sqrtf(m[2][2]-m[0][0]-m[1][1]+1.0f);
-        q.v.x=(m[2][0]+m[0][2])/s;
-        q.v.y=(m[2][1]+m[1][2])/s;
-        q.v.z=0.25f*s;
-        q.w=(m[0][1]-m[1][0])/s;
-    }
-
-    return q;
+    return Quaternion(*this);
 }
 
 Vector3 Matrix4::get_pos() const
