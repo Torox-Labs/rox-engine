@@ -48,6 +48,7 @@ namespace RoxResources
 		}
 
 	private:
+		void rebuildCacheUnlocked();
 		void cacheProvider(int idx);
 		void updateNames();
 

@@ -17,6 +17,7 @@
 
 #include <set>
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 namespace RoxResources
@@ -47,7 +48,7 @@ inline std::string fixName(const std::string &name)
 
 void RoxCompositeResourcesProvider::addProvider(IRoxResourcesProvider *provider,const char *folder)
 {
-    if(!provider)
+    if(!provider || provider==this)
     {
         RoxLogger::log()<<"unable to add provider: invalid provider\n";
         return;
@@ -61,7 +62,7 @@ void RoxCompositeResourcesProvider::addProvider(IRoxResourcesProvider *provider,
             continue;
 
         std::swap(m_providers[i],m_providers.back());
-        rebuildCache();
+        rebuildCacheUnlocked();
         return;
     }
 
@@ -114,7 +115,7 @@ IRoxResourceData *RoxCompositeResourcesProvider::access(const char *resource_nam
     if(m_ignore_case)
     {
         std::string res_str=fixName(resource_name);
-        std::transform(res_str.begin(),res_str.end(),res_str.begin(),::tolower);
+        std::transform(res_str.begin(),res_str.end(),res_str.begin(),[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
         it=m_cached_entries.find(res_str);
     }
@@ -161,7 +162,7 @@ bool RoxCompositeResourcesProvider::has(const char *resource_name)
     if(m_ignore_case)
     {
         std::string res_str=fixName(resource_name);
-        std::transform(res_str.begin(),res_str.end(),res_str.begin(),::tolower);
+        std::transform(res_str.begin(),res_str.end(),res_str.begin(),[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
         return m_cached_entries.find(res_str)!=m_cached_entries.end();
     }
@@ -171,24 +172,23 @@ bool RoxCompositeResourcesProvider::has(const char *resource_name)
 
 void RoxCompositeResourcesProvider::enableCache()
 {
-    m_mutex.lockWrite();
+    RoxMemory::RoxLockGuardWrite lock(m_mutex);
 
     if(m_cache_entries)
-    {
-        m_mutex.unlockWrite();
         return;
-    }
 
     m_cache_entries=true;
-    m_mutex.unlockWrite();
-
-    rebuildCache();
+    rebuildCacheUnlocked();
 }
 
 void RoxCompositeResourcesProvider::rebuildCache()
 {
     RoxMemory::RoxLockGuardWrite lock(m_mutex);
+    rebuildCacheUnlocked();
+}
 
+void RoxCompositeResourcesProvider::rebuildCacheUnlocked()
+{
     if(!m_cache_entries)
         return;
 
@@ -271,7 +271,7 @@ void RoxCompositeResourcesProvider::cacheProvider(int idx)
         std::string name_str=fixName(m_providers[idx].second+name);
 
         if(m_ignore_case)
-            std::transform(name_str.begin(),name_str.end(),name_str.begin(),::tolower);
+            std::transform(name_str.begin(),name_str.end(),name_str.begin(),[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
         Entry& e=m_cached_entries[name_str];
         e.original_name.assign(name);

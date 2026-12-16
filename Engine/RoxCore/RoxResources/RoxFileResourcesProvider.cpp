@@ -18,6 +18,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 #ifdef _WIN32
 #include <Windows.h>
@@ -39,16 +40,32 @@ namespace RoxResources
 	public:
 		void init(const char* name) { m_name.assign(name ? name : ""); }
 
+		static RoxMemory::RoxMutex& getMutex()
+		{
+			static RoxMemory::RoxMutex mutex;
+			return mutex;
+		}
+
+		FILE* accessUnlocked()
+		{
+			return getLru().access(m_name.c_str());
+		}
+
+		void freeUnlocked()
+		{
+			getLru().free(m_name.c_str());
+		}
+
 		FILE* access()
 		{
-			RoxMemory::RoxLockGuard lock(m_mutex);
-			return getLru().access(m_name.c_str());
+			RoxMemory::RoxLockGuard lock(getMutex());
+			return accessUnlocked();
 		}
 
 		void free()
 		{
-			RoxMemory::RoxLockGuard lock(m_mutex);
-			getLru().free(m_name.c_str());
+			RoxMemory::RoxLockGuard lock(getMutex());
+			freeUnlocked();
 		}
 
 		class RoxLru : public RoxMemory::RoxLru<FILE*, 64>
@@ -60,20 +77,20 @@ namespace RoxResources
 					return false;
 
 				const int len = MultiByteToWideChar(CP_UTF8, 0, name, -1, 0, 0);
-				if (!len)
+				if (len <= 0)
 					return false;
 
 				WCHAR* wname = new WCHAR[len];
 				MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, len);
 				f = _wfopen(wname, L"rb");
-				delete wname;
+				delete[] wname;
 				return f != 0;
 #else
                 return name ? (f = fopen(name, "rb")) != 0 : false;
 #endif
 			}
 
-			bool onFree(const char* name, FILE*& f) override { return fclose(f) == 0; }
+			bool onFree(const char* name, FILE*& f) override { return f ? (fclose(f) == 0) : true; }
 		};
 
 		static RoxLru& getLru()
@@ -84,7 +101,6 @@ namespace RoxResources
 
 	private:
 		std::string m_name;
-		RoxMemory::RoxMutex m_mutex;
 	};
 
 	class RoxFileResource : public IRoxResourceData
@@ -160,14 +176,14 @@ namespace RoxResources
 
 #ifdef _WIN32
 		const int len = MultiByteToWideChar(CP_UTF8, 0, file_name.c_str(), -1, 0, 0);
-		if (!len)
+		if (len <= 0)
 			return false;
 
 		WCHAR* wname = new WCHAR[len];
 		MultiByteToWideChar(CP_UTF8, 0, file_name.c_str(), -1, wname, len);
 		struct _stat sb;
 		bool result = _wstat(wname, &sb) == 0;
-		delete wname;
+		delete[] wname;
 		return result;
 #else
         struct stat sb;
@@ -245,7 +261,7 @@ namespace RoxResources
 #ifdef _WIN32
 		_finddata_t data;
 		intptr_t hdl = _findfirst((first_dir + "/*").c_str(), &data);
-		if (!hdl)
+		if (hdl == -1)
 #else
         DIR* dirp = opendir(first_dir.c_str());
         if (!dirp)
@@ -346,7 +362,9 @@ namespace RoxResources
 			return false;
 		}
 
-		FILE* file = m_file.access();
+		RoxMemory::RoxLockGuard lock(RoxFileReference::getMutex());
+
+		FILE* file = m_file.accessUnlocked();
 		if (!file)
 		{
 			RoxLogger::log() << "unable to read file data: no such file\n";
@@ -359,7 +377,7 @@ namespace RoxResources
 			return false;
 		}
 
-		if (fread(data, 1, m_size, file) != m_size)
+		if (m_size > 0 && fread(data, 1, m_size, file) != m_size)
 		{
 			RoxLogger::log() << "unable to read file data: unexpected size of readen data\n";
 			return false;
@@ -377,20 +395,23 @@ namespace RoxResources
 			return false;
 		}
 
-		FILE* file = m_file.access();
+		RoxMemory::RoxLockGuard lock(RoxFileReference::getMutex());
+
+		FILE* file = m_file.accessUnlocked();
 		if (!file)
 		{
 			RoxLogger::log() << "unable to read file data: no such file\n";
 			return false;
 		}
 
-		if (offset + size > m_size || !size)
+		if (!size || offset > m_size || size > m_size - offset ||
+			offset > static_cast<size_t>(std::numeric_limits<long>::max()))
 		{
 			RoxLogger::log() << "unable to read file data chunk: invalid size\n";
 			return false;
 		}
 
-		if (fseek(file, (long)offset, SEEK_SET) != 0)
+		if (fseek(file, static_cast<long>(offset), SEEK_SET) != 0)
 		{
 			RoxLogger::log() << "unable to read file data chunk: seek_set failed\n";
 			return false;
@@ -407,7 +428,9 @@ namespace RoxResources
 
 	bool RoxFileResource::open(const char* file_name)
 	{
-		m_file.free();
+		RoxMemory::RoxLockGuard lock(RoxFileReference::getMutex());
+
+		m_file.freeUnlocked();
 
 		m_size = 0;
 
@@ -415,14 +438,24 @@ namespace RoxResources
 			return false;
 
 		m_file.init(file_name);
-		FILE* file = m_file.access();
+		FILE* file = m_file.accessUnlocked();
 		if (!file)
 			return false;
 
 		if (fseek(file, 0, SEEK_END) != 0)
+		{
+			m_file.freeUnlocked();
 			return false;
+		}
 
-		m_size = ftell(file);
+		const long pos = ftell(file);
+		if (pos < 0)
+		{
+			m_file.freeUnlocked();
+			return false;
+		}
+
+		m_size = static_cast<size_t>(pos);
 
 		return true;
 	}
