@@ -19,6 +19,9 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#else
+#include <direct.h>
+#include <process.h>
 #endif
 
 namespace
@@ -35,7 +38,8 @@ struct TempDirGuard final
         path = "/tmp/rox_track_a2_" + tag + "_" + std::to_string(static_cast<long>(getpid()));
         mkdir(path.c_str(), 0700);
 #else
-        path = "rox_track_a2_" + tag;
+        path = "rox_track_a2_" + tag + "_" + std::to_string(_getpid());
+        _mkdir(path.c_str());
 #endif
     }
 
@@ -54,6 +58,8 @@ struct TempDirGuard final
         }
 #ifndef _WIN32
         rmdir(path.c_str());
+#else
+        _rmdir(path.c_str());
 #endif
     }
 };

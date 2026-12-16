@@ -21,6 +21,9 @@
 #include <limits>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <Windows.h>
 #include <io.h>
 #else
@@ -405,7 +408,7 @@ namespace RoxResources
 		}
 
 		if (!size || offset > m_size || size > m_size - offset ||
-			offset > static_cast<size_t>(std::numeric_limits<long>::max()))
+			offset > static_cast<size_t>((std::numeric_limits<long>::max)()))
 		{
 			RoxLogger::log() << "unable to read file data chunk: invalid size\n";
 			return false;
