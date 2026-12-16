@@ -60,7 +60,7 @@ namespace RoxFormats
 
     public:
         TGA()
-            : width(0), height(0), rle(false), horisontal_flip(false),
+            : width(0), height(0), channels(GREYSCALE), rle(false), horisontal_flip(false),
             vertical_flip(false), data(nullptr), compressed_size(0), uncompressed_size(0) {}
     };
 
