@@ -20,6 +20,8 @@
 #include "RoxSkeleton.h"
 #include "RoxMath/RoxFrustum.h"
 
+#include <vector>
+
 namespace RoxRender
 {
 
@@ -53,7 +55,11 @@ public:
     void release();
 
 public:
-    RoxDebugDraw(): m_initialised(false),m_point_size(1.0f),m_line_width(1.0f) {}
+    RoxDebugDraw(): m_initialised(false),m_point_size(1.0f),m_line_width(1.0f),m_vbo_capacity(0) {}
+    ~RoxDebugDraw() { release(); }
+
+    RoxDebugDraw(const RoxDebugDraw&) = delete;
+    RoxDebugDraw& operator=(const RoxDebugDraw&) = delete;
 
 private:
     mutable RoxVBO m_vbo;
@@ -67,6 +73,8 @@ private:
     mutable bool m_initialised;
     float m_point_size;
     float m_line_width;
+    mutable unsigned int m_vbo_capacity;
+    mutable std::vector<Vertex> m_upload_buf;
 };
 
 }

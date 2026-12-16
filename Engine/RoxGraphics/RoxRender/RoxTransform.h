@@ -15,6 +15,8 @@
 #pragma once
 
 #include "RoxMath/RoxMatrix.h"
+#include <atomic>
+#include <cstdint>
 
 namespace RoxRender
 {
@@ -33,6 +35,7 @@ public:
 
     const RoxMath::Matrix4 &getOrientationMatrix() const { return m_orientation; }
     bool hasOrientationMatrix() const { return m_has_orientation; }
+    uint64_t getOrientationRevision() const { return m_orientation_revision.load(std::memory_order_acquire); }
 
 public:
     static RoxTransform&get()
@@ -41,7 +44,7 @@ public:
         return tr;
     }
 
-    RoxTransform(): m_has_orientation(false),m_recalc_mvp(false) {}
+    RoxTransform(): m_has_orientation(false),m_recalc_mvp(false),m_orientation_revision(0) {}
 
 private:
     RoxMath::Matrix4 m_projection;
@@ -54,6 +57,7 @@ private:
 
     bool m_has_orientation;
     mutable bool m_recalc_mvp;
+    std::atomic<uint64_t> m_orientation_revision;
 };
 
 }

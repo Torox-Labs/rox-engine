@@ -15,6 +15,7 @@
 #ifdef _WIN32
 
 #include <glad/glad.h>
+#include <cstring>
 
 #ifndef DIRECTX11
 #endif
@@ -76,13 +77,95 @@ namespace RoxApp
 	bool RoxWindowsAdapter::m_suspended = false;
 
 	RoxWindowsAdapter::RoxWindowsAdapter()
+		: m_instance(nullptr)
+		, m_hWnd(nullptr)
 #ifdef DIRECTX11
 #else
-		: m_hdc(nullptr),
+		, m_app(nullptr)
+		, m_hdc(nullptr)
+		, m_tempRC(nullptr)
+		, m_hglrc(nullptr)
 #endif
-		m_hWnd(nullptr), m_title("Rox engine"), m_time(0)
+		, m_title("Rox engine")
+		, m_time(0)
+		, m_classRegistered(false)
 	{
 	}
+
+	RoxWindowsAdapter::~RoxWindowsAdapter()
+	{
+		cleanupWindowResources();
+	}
+
+	void RoxWindowsAdapter::cleanupWindowResources()
+	{
+#ifdef DIRECTX11
+#else
+		if (m_tempRC)
+		{
+			if (wglGetCurrentContext() == m_tempRC)
+				wglMakeCurrent(nullptr, nullptr);
+			wglDeleteContext(m_tempRC);
+			m_tempRC = nullptr;
+		}
+
+		if (m_hglrc)
+		{
+			if (wglGetCurrentContext() == m_hglrc)
+				wglMakeCurrent(nullptr, nullptr);
+			wglDeleteContext(m_hglrc);
+			m_hglrc = nullptr;
+		}
+
+		if (m_hdc && m_hWnd)
+			ReleaseDC(m_hWnd, m_hdc);
+		m_hdc = nullptr;
+#endif
+
+		if (m_hWnd)
+		{
+			SetWindowLongPtrA(m_hWnd, GWLP_USERDATA, 0);
+			DestroyWindow(m_hWnd);
+			m_hWnd = nullptr;
+		}
+
+		if (m_classRegistered && m_instance)
+		{
+			UnregisterClassA("rox_engine", m_instance);
+			m_classRegistered = false;
+		}
+	}
+
+#ifndef DIRECTX11
+	void RoxWindowsAdapter::enableVSync()
+	{
+		PFNWGLGETEXTENSIONSSTRINGEXTPROC getExtensionsStringEXT =
+			reinterpret_cast<PFNWGLGETEXTENSIONSSTRINGEXTPROC>(wglGetProcAddress("wglGetExtensionsStringEXT"));
+		const char* extensions = getExtensionsStringEXT ? getExtensionsStringEXT() : nullptr;
+		const bool swapControlSupported = extensions && (std::strstr(extensions, "WGL_EXT_swap_control") != nullptr);
+
+		if (swapControlSupported)
+		{
+			PFNWGLSWAPINTERVALEXTPROC swapIntervalEXT =
+				reinterpret_cast<PFNWGLSWAPINTERVALEXTPROC>(wglGetProcAddress("wglSwapIntervalEXT"));
+			PFNWGLGETSWAPINTERVALEXTPROC getSwapIntervalEXT =
+				reinterpret_cast<PFNWGLGETSWAPINTERVALEXTPROC>(wglGetProcAddress("wglGetSwapIntervalEXT"));
+			if (swapIntervalEXT && swapIntervalEXT(1))
+			{
+				const int interval = getSwapIntervalEXT ? getSwapIntervalEXT() : 1;
+				RoxLogger::log() << "Enabled vSynch (interval=" << interval << ")\n";
+			}
+			else
+			{
+				RoxLogger::log() << "Couldn't enable vSynch\n";
+			}
+		}
+		else
+		{
+			RoxLogger::log() << "vSynch (WGL_EXT_swap_control) not supported\n";
+		}
+	}
+#endif
 
 	RoxWindowsAdapter& RoxWindowsAdapter::getInstance()
 	{
@@ -97,26 +180,33 @@ namespace RoxApp
 		m_app = &app;
 
 		// Initialize the window
-		m_instance = GetModuleHandle(nullptr);
+		m_instance = GetModuleHandleA(nullptr);
 		if (!m_instance)
 			return;
 
-		const char  CLASS_NAME[] = "rox_engine";
-
+		const char CLASS_NAME[] = "rox_engine";
 
 		// Register the window class
-		WNDCLASS  wc = {};
+		WNDCLASSA wc = {};
 		wc.hInstance = m_instance;
 		wc.lpfnWndProc = RoxWindowsAdapter::wnd_proc;
 		wc.lpszClassName = CLASS_NAME;
 
-		if (!RegisterClass(&wc))
+		if (RegisterClassA(&wc))
 		{
-			RoxSystem::log() << "Failed to register window class. Error code: " << GetLastError() << "\n";
-			return;
+			m_classRegistered = true;
+		}
+		else
+		{
+			const DWORD regErr = GetLastError();
+			if (regErr != ERROR_CLASS_ALREADY_EXISTS)
+			{
+				RoxSystem::log() << "Failed to register window class. Error code: " << regErr << "\n";
+				return;
+			}
 		}
 
-		//Create Window Style
+		// Create Window Style
 		// To make the window resizable add WS_THICKFRAME
 		DWORD style = (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
 
@@ -129,37 +219,43 @@ namespace RoxApp
 		};
 
 		// Create the main window
-		AdjustWindowRect(&windowRect, style, false);
-		m_hWnd = CreateWindowEx(
+		AdjustWindowRect(&windowRect, style, FALSE);
+		m_hWnd = CreateWindowExA(
 			0,
 			CLASS_NAME,
 			m_title.c_str(),
 			style,
-			
+
 			windowRect.left,
 			windowRect.top,
 			windowRect.right - windowRect.left,
 			windowRect.bottom - windowRect.top,
-			
-			NULL,
-			NULL,
+
+			nullptr,
+			nullptr,
 			m_instance,
-			NULL);
+			nullptr);
 
 		if (!m_hWnd)
 		{
 			DWORD err = GetLastError();
 			RoxSystem::log() << "Failed to create window. Error code: " << err << "\n";
+			cleanupWindowResources();
 			return;
 		}
 
 		// Store Reference to the window Device Context
 		m_hdc = GetDC(m_hWnd);
-
+		if (!m_hdc)
+		{
+			RoxSystem::log() << "Failed to acquire window device context.\n";
+			cleanupWindowResources();
+			return;
+		}
 
 		// Pixel Format
 		PIXELFORMATDESCRIPTOR pfd;
-		memset(&pfd, 0, sizeof(PIXELFORMATDESCRIPTOR));
+		std::memset(&pfd, 0, sizeof(PIXELFORMATDESCRIPTOR));
 		pfd.nSize = sizeof(PIXELFORMATDESCRIPTOR);
 		pfd.nVersion = 1;
 		pfd.dwFlags = PFD_SUPPORT_OPENGL | PFD_DRAW_TO_WINDOW | PFD_DOUBLEBUFFER;
@@ -177,11 +273,16 @@ namespace RoxApp
 		if (!pixelFormat)
 		{
 			RoxSystem::log() << "Failed to create Pixel Format.\n";
+			cleanupWindowResources();
 			return;
 		}
 
 		if (!SetPixelFormat(m_hdc, pixelFormat, &pfd))
+		{
+			RoxSystem::log() << "Failed to set Pixel Format.\n";
+			cleanupWindowResources();
 			return;
+		}
 
 		// -----------------// OpenGL //----------------------
 		// Create temporary OpenGL context
@@ -189,14 +290,20 @@ namespace RoxApp
 		if (!m_tempRC)
 		{
 			RoxSystem::log() << "Failed to create Temp Rendering Context.\n";
+			cleanupWindowResources();
 			return;
 		}
 
-		wglMakeCurrent(m_hdc, m_tempRC);
+		if (!wglMakeCurrent(m_hdc, m_tempRC))
+		{
+			RoxSystem::log() << "Failed to activate Temp Rendering Context.\n";
+			cleanupWindowResources();
+			return;
+		}
 
 		// Load the wglCreateContextAttribsARB function
-		PFNWGLCREATECONTEXTATTRIBSARBPROC wglCreateContextAttribsARB = nullptr;
-		wglCreateContextAttribsARB = (PFNWGLCREATECONTEXTATTRIBSARBPROC)wglGetProcAddress("wglCreateContextAttribsARB");
+		PFNWGLCREATECONTEXTATTRIBSARBPROC wglCreateContextAttribsARB =
+			reinterpret_cast<PFNWGLCREATECONTEXTATTRIBSARBPROC>(wglGetProcAddress("wglCreateContextAttribsARB"));
 
 		// Define attributes for OpenGL 3.3 core profile context
 		const int attribList[] = {
@@ -209,49 +316,44 @@ namespace RoxApp
 		};
 
 		// Create modern OpenGL context
-		m_hglrc = wglCreateContextAttribsARB(m_hdc, nullptr, attribList);
+		if (wglCreateContextAttribsARB)
+			m_hglrc = wglCreateContextAttribsARB(m_hdc, nullptr, attribList);
 
-		// Cleanup the temporary context
-		wglMakeCurrent(nullptr, nullptr);
-		wglDeleteContext(m_tempRC);
+		if (m_hglrc)
+		{
+			// Cleanup the temporary context
+			wglMakeCurrent(nullptr, nullptr);
+			wglDeleteContext(m_tempRC);
+			m_tempRC = nullptr;
 
-		// Assigning the modern OpenGL
-		wglMakeCurrent(m_hdc, m_hglrc);
+			// Assigning the modern OpenGL context
+			if (!wglMakeCurrent(m_hdc, m_hglrc))
+			{
+				RoxSystem::log() << "Failed to activate OpenGL 3.3 core context.\n";
+				cleanupWindowResources();
+				return;
+			}
+		}
+		else
+		{
+			RoxSystem::log() << "wglCreateContextAttribsARB unavailable or failed, falling back to legacy OpenGL context\n";
+			m_hglrc = m_tempRC;
+			m_tempRC = nullptr;
+		}
 
 		// Load GLAD
 		if (!gladLoadGL())
 		{
 			RoxLogger::log() << "Couldn't Load GLAD \n";
+			cleanupWindowResources();
+			return;
 		}
 		else
 		{
 			RoxLogger::log() << "OpenGL Version " << GLVersion.major << "." << GLVersion.minor << "\n";
 		}
 
-		// Enable Vertical Synchronization using vSynch Extension
-		PFNWGLGETEXTENSIONSSTRINGEXTPROC _wglGetExtensionsStringEXT = (PFNWGLGETEXTENSIONSSTRINGEXTPROC)wglGetProcAddress("wglGetExtensionsStringEXT");
-		bool swapControlSupported = strstr(_wglGetExtensionsStringEXT(), "WGL_EXT_swap_control") != 0;
-
-		int vSync = 0;
-		if (swapControlSupported)
-		{
-			PFNWGLSWAPINTERVALEXTPROC wglSwapIntervalEXT = (PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT");
-			PFNWGLGETSWAPINTERVALEXTPROC wglGetSwapIntervalEXT = (PFNWGLGETSWAPINTERVALEXTPROC)wglGetProcAddress("wglGetSwapIntervalEXT");
-			if (wglSwapIntervalEXT(1))
-			{
-				RoxLogger::log() << "Enabled vSynch\n";
-				vSync = wglGetSwapIntervalEXT();
-			}
-			else
-			{
-				RoxLogger::log() << "Couldn't enable vSynch\n";
-			}
-		}
-		else
-		{
-			RoxLogger::log() << "vSynch (WGL_EXT_swap_control) not supported\n";
-		}
-
+		enableVSync();
 
 		// Show the window
 		ShowWindow(m_hWnd, SW_SHOW);
@@ -312,37 +414,48 @@ namespace RoxApp
 
 		if (antialiasing > 0)
 		{
-			wglMakeCurrent(m_hdc,
-				nullptr);
+			wglMakeCurrent(m_hdc, nullptr);
 
 			wglDeleteContext(m_hglrc);
+			m_hglrc = nullptr;
 
 			ReleaseDC(m_hWnd, m_hdc);
+			m_hdc = nullptr;
 			DestroyWindow(m_hWnd);
+			m_hWnd = nullptr;
 
 			m_hWnd = CreateWindowA(
 				"rox_engine",
-				m_title
-				.c_str(),
+				m_title.c_str(),
 				style,
-				
+
 				windowRect.left,
 				windowRect.top,
 				windowRect.right - windowRect.left,
 				windowRect.bottom - windowRect.top,
 
-				NULL,
-				NULL,
+				nullptr,
+				nullptr,
 				m_instance,
-				NULL);
+				nullptr);
 
-			ShowWindow(m_hWnd,
-				SW_SHOW);
+			if (!m_hWnd)
+			{
+				RoxSystem::log() << "Failed to recreate MSAA window. Error code: " << GetLastError() << "\n";
+				cleanupWindowResources();
+				return;
+			}
+
+			ShowWindow(m_hWnd, SW_SHOW);
 			m_hdc = GetDC(m_hWnd);
+			if (!m_hdc)
+			{
+				RoxSystem::log() << "Failed to acquire MSAA window device context.\n";
+				cleanupWindowResources();
+				return;
+			}
 
-			if (num_aa_formats >= 1 && SetPixelFormat(m_hdc,
-				aa_pf,
-				&pfd))
+			if (num_aa_formats >= 1 && SetPixelFormat(m_hdc, aa_pf, &pfd))
 			{
 				RoxSystem::log() << "antialiasiing is set\n";
 			}
@@ -351,40 +464,84 @@ namespace RoxApp
 				antialiasing = 0;
 				RoxSystem::log() << "unable to set antialiasiing " << aa_pf << " " << num_aa_formats << "\n";
 
-				int pf = ChoosePixelFormat(m_hdc,
-					&pfd);
+				int pf = ChoosePixelFormat(m_hdc, &pfd);
 				if (!pf)
+				{
+					RoxSystem::log() << "Failed to choose fallback Pixel Format.\n";
+					cleanupWindowResources();
 					return;
+				}
 
-				if (!SetPixelFormat(m_hdc,
-					pf,
-					&pfd))
+				if (!SetPixelFormat(m_hdc, pf, &pfd))
+				{
+					RoxSystem::log() << "Failed to set fallback Pixel Format.\n";
+					cleanupWindowResources();
 					return;
+				}
 			}
 
-			m_hglrc = wglCreateContext(m_hdc);
-			if (!m_hglrc)
+			m_tempRC = wglCreateContext(m_hdc);
+			if (!m_tempRC)
+			{
+				RoxSystem::log() << "Failed to create MSAA temp OpenGL context.\n";
+				cleanupWindowResources();
 				return;
+			}
 
-			wglMakeCurrent(m_hdc,
-				m_hglrc);
+			if (!wglMakeCurrent(m_hdc, m_tempRC))
+			{
+				RoxSystem::log() << "Failed to activate MSAA temp OpenGL context.\n";
+				cleanupWindowResources();
+				return;
+			}
+
+			PFNWGLCREATECONTEXTATTRIBSARBPROC msaaCreateContextAttribsARB =
+				reinterpret_cast<PFNWGLCREATECONTEXTATTRIBSARBPROC>(wglGetProcAddress("wglCreateContextAttribsARB"));
+			if (msaaCreateContextAttribsARB)
+				m_hglrc = msaaCreateContextAttribsARB(m_hdc, nullptr, attribList);
+
+			if (m_hglrc)
+			{
+				wglMakeCurrent(nullptr, nullptr);
+				wglDeleteContext(m_tempRC);
+				m_tempRC = nullptr;
+
+				if (!wglMakeCurrent(m_hdc, m_hglrc))
+				{
+					RoxSystem::log() << "Failed to activate MSAA OpenGL 3.3 core context.\n";
+					cleanupWindowResources();
+					return;
+				}
+			}
+			else
+			{
+				RoxSystem::log() << "wglCreateContextAttribsARB unavailable or failed for MSAA, falling back to legacy OpenGL context\n";
+				m_hglrc = m_tempRC;
+				m_tempRC = nullptr;
+			}
+
+			if (!gladLoadGL())
+			{
+				RoxLogger::log() << "Couldn't Load GLAD \n";
+				cleanupWindowResources();
+				return;
+			}
+
+			enableVSync();
 		}
 
 		if (antialiasing > 1)
 			glEnable(GL_MULTISAMPLE_ARB);
 #endif
 
-		SetWindowTextA(m_hWnd,
-			m_title
-			.c_str());
+		SetWindowTextA(m_hWnd, m_title.c_str());
 
 		// Set the user data
-		SetWindowLongPtr(m_hWnd,
-			GWLP_USERDATA,
-			(LONG_PTR)this);
-		if(!SetWindowLongPtr(m_hWnd, GWLP_USERDATA, (LONG_PTR)this))
+		SetLastError(0);
+		if (SetWindowLongPtrA(m_hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this)) == 0 && GetLastError() != 0)
 		{
-			RoxSystem::log() << "Failed to set window user data\n";
+			RoxSystem::log() << "Failed to set window user data. Error code: " << GetLastError() << "\n";
+			cleanupWindowResources();
 			return;
 		}
 
@@ -493,24 +650,14 @@ namespace RoxApp
 			return;
 
 		app.onFree();
-
-#ifdef DIRECTX11
-#else
-
-		wglMakeCurrent(m_hdc,
-			nullptr);
-		wglDeleteContext(m_hglrc);
-		ReleaseDC(m_hWnd,
-			m_hdc);
-		DestroyWindow(m_hWnd);
-
-#endif
-
-		m_hWnd = nullptr;
+		cleanupWindowResources();
 	}
 
 	bool RoxWindowsAdapter::hasWGLExtension(const char* extension)
 	{
+		if (!extension || !m_hdc)
+			return false;
+
 		PFNWGLGETEXTENSIONSSTRINGARBPROC wglGetExtensionsStringARB =
 			reinterpret_cast<PFNWGLGETEXTENSIONSSTRINGARBPROC>(
 				wglGetProcAddress("wglGetExtensionsStringARB"));
@@ -518,7 +665,7 @@ namespace RoxApp
 			return false;
 
 		const char* extensions = wglGetExtensionsStringARB(m_hdc);
-		return extensions && strstr(extensions, extension);
+		return extensions && (std::strstr(extensions, extension) != nullptr);
 	}
 
 	std::wstring RoxWindowsAdapter::stringToWString(const std::string& str)
@@ -581,9 +728,9 @@ namespace RoxApp
 	// Messages Listener
 	LRESULT CALLBACK RoxWindowsAdapter::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
 	{
-		RoxWindowsAdapter* pThis = (RoxWindowsAdapter*)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+		RoxWindowsAdapter* pThis = reinterpret_cast<RoxWindowsAdapter*>(GetWindowLongPtrA(hwnd, GWLP_USERDATA));
 		if (!pThis)
-			return DefWindowProc(hwnd,
+			return DefWindowProcA(hwnd,
 				message,
 				wparam,
 				lparam);
@@ -596,9 +743,18 @@ namespace RoxApp
 			case WM_SIZE:
 				break;
 
-			case WM_CLOSE: getInstance()
-					.finish(*pThis->m_app);
-				break;
+			case WM_CLOSE:
+				if (pThis->m_app)
+					pThis->finish(*pThis->m_app);
+				else
+					pThis->cleanupWindowResources();
+				PostQuitMessage(0);
+				return 0;
+
+			case WM_DESTROY:
+				pThis->m_hWnd = nullptr;
+				PostQuitMessage(0);
+				return 0;
 
 			case WM_MOUSEWHEEL:
 				{
@@ -668,8 +824,8 @@ namespace RoxApp
 
 			case WM_CHAR:
 				{
-					const unsigned int key = wparam;
-					const bool pressed = ((lparam & (1 << 31)) == 0);
+					const unsigned int key = static_cast<unsigned int>(wparam);
+					const bool pressed = ((static_cast<UINT_PTR>(lparam) & (1U << 31)) == 0);
 					const bool autorepeat = ((lparam & 0xff) != 0);
 					pThis->m_app->onCharcode(key,
 					                         pressed,
@@ -694,7 +850,7 @@ namespace RoxApp
 			}
 		}
 
-		return DefWindowProc(hwnd,
+		return DefWindowProcA(hwnd,
 			message,
 			wparam,
 			lparam);

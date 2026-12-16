@@ -15,6 +15,7 @@
 #include "RoxStringConvert.h"
 
 #include <algorithm>
+#include <cctype>
 #include <sstream>
 #include <cstring>
 
@@ -24,7 +25,7 @@ namespace RoxFormats
     inline std::string fixString(const std::string& s, const std::string& whitespaces = " \t\r\n")
     {
         std::string ss = s;
-        std::transform(ss.begin(), ss.end(), ss.begin(), ::tolower);
+        std::transform(ss.begin(), ss.end(), ss.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         const std::size_t startIdx = ss.find_first_not_of(whitespaces);
         if (startIdx == std::string::npos)
             return std::string("");

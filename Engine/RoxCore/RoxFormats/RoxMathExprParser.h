@@ -5,6 +5,7 @@
 #include "RoxMath/RoxVector.h"
 #include <vector>
 #include <string>
+#include <cstring>
 
 namespace RoxFormats
 {
@@ -35,7 +36,7 @@ namespace RoxFormats
 
     public:
         RoxMathExprParser() : m_opsCount(0) {}
-        RoxMathExprParser(const char* expr) { parse(expr); }
+        RoxMathExprParser(const char* expr) : m_opsCount(0) { parse(expr); }
 
     private:
         int addVar(const char* name);
@@ -60,15 +61,19 @@ namespace RoxFormats
         class RoxStackValidator
         {
         public:
-            void clear() { m_buf.clear(); }
-            void add(float f) { m_buf.push_back(1); if (static_cast<int>(m_buf.size()) > m_size) m_size = static_cast<int>(m_buf.size()); }
-            float& get() { return getN<float>(); }
-            RoxMath::Vector2& get2() { return getN<RoxMath::Vector2>(); }
-            RoxMath::Vector3& get3() { return getN<RoxMath::Vector3>(); }
-            RoxMath::Vector4& get4() { return getN<RoxMath::Vector4>(); }
+            void clear() { m_buf.clear(); m_dummy = 0.0f; }
+            void add(float) { m_buf.push_back(1); if (static_cast<int>(m_buf.size()) > m_size) m_size = static_cast<int>(m_buf.size()); }
+            float& get() { if (m_buf.empty()) m_valid = false; return m_dummy; }
+            RoxMath::Vector2 get2() { if (static_cast<int>(m_buf.size()) < 2) m_valid = false; return RoxMath::Vector2(); }
+            RoxMath::Vector3 get3() { if (static_cast<int>(m_buf.size()) < 3) m_valid = false; return RoxMath::Vector3(); }
+            RoxMath::Vector4 get4() { if (static_cast<int>(m_buf.size()) < 4) m_valid = false; return RoxMath::Vector4(); }
+            void set2(const RoxMath::Vector2&) { if (static_cast<int>(m_buf.size()) < 2) m_valid = false; }
+            void set3(const RoxMath::Vector3&) { if (static_cast<int>(m_buf.size()) < 3) m_valid = false; }
+            void set4(const RoxMath::Vector4&) { if (static_cast<int>(m_buf.size()) < 4) m_valid = false; }
             template<int Count> void pop() { if (static_cast<int>(m_buf.size()) < Count) m_valid = false; else m_buf.resize(m_buf.size() - Count); }
             void pop() { if (m_buf.empty()) m_valid = false; else m_buf.pop_back(); }
             void call(const UserFunction& f);
+            void invalidate() { m_valid = false; }
 
         public:
             void validateOp(size_t idx);
@@ -84,11 +89,9 @@ namespace RoxFormats
             int getSize() const { return m_size; }
 
         public:
-            RoxStackValidator(std::vector<int>& ops) : m_valid(true), m_ops(ops), m_size(0) {}
+            RoxStackValidator(std::vector<int>& ops) : m_valid(true), m_ops(ops), m_size(0), m_dummy(0.0f) {}
 
         private:
-            template<typename T>
-            T& getN() { static T v; if (static_cast<int>(m_buf.size()) < sizeof(T) / sizeof(float)) m_valid = false; return v; }
             template<int Count> void markN()
             {
                 if (static_cast<int>(m_buf.size()) < Count) { m_valid = false; }
@@ -100,33 +103,77 @@ namespace RoxFormats
             std::vector<int> m_buf;
             std::vector<int>& m_ops;
             int m_size;
+            float m_dummy;
         };
 
         class RoxStack
         {
         public:
             void clear() { m_pos = 0; }
-            void add(const float& f) { m_buf[++m_pos] = f; }
-            float& get() { return m_buf[m_pos]; }
-            RoxMath::Vector2& get2() { return getN<RoxMath::Vector2>(); }
-            RoxMath::Vector3& get3() { return getN<RoxMath::Vector3>(); }
-            RoxMath::Vector4& get4() { return getN<RoxMath::Vector4>(); }
+            void add(const float& f) { if (m_pos + 1 < static_cast<int>(m_buf.size())) m_buf[++m_pos] = f; }
+            float& get() { return (m_pos >= 0 && m_pos < static_cast<int>(m_buf.size())) ? m_buf[m_pos] : m_buf[0]; }
+            RoxMath::Vector2 get2() const
+            {
+                const int start = m_pos - 1;
+                return hasSlice(start, 2) ? RoxMath::Vector2(m_buf[static_cast<size_t>(start)], m_buf[static_cast<size_t>(start + 1)]) : RoxMath::Vector2();
+            }
+            RoxMath::Vector3 get3() const
+            {
+                const int start = m_pos - 2;
+                return hasSlice(start, 3) ? RoxMath::Vector3(m_buf[static_cast<size_t>(start)], m_buf[static_cast<size_t>(start + 1)], m_buf[static_cast<size_t>(start + 2)]) : RoxMath::Vector3();
+            }
+            RoxMath::Vector4 get4() const
+            {
+                const int start = m_pos - 3;
+                return hasSlice(start, 4) ? RoxMath::Vector4(m_buf[static_cast<size_t>(start)], m_buf[static_cast<size_t>(start + 1)], m_buf[static_cast<size_t>(start + 2)], m_buf[static_cast<size_t>(start + 3)]) : RoxMath::Vector4();
+            }
+            void set2(const RoxMath::Vector2& v)
+            {
+                const int start = m_pos - 1;
+                if (hasSlice(start, 2))
+                {
+                    m_buf[static_cast<size_t>(start)] = v.x;
+                    m_buf[static_cast<size_t>(start + 1)] = v.y;
+                }
+            }
+            void set3(const RoxMath::Vector3& v)
+            {
+                const int start = m_pos - 2;
+                if (hasSlice(start, 3))
+                {
+                    m_buf[static_cast<size_t>(start)] = v.x;
+                    m_buf[static_cast<size_t>(start + 1)] = v.y;
+                    m_buf[static_cast<size_t>(start + 2)] = v.z;
+                }
+            }
+            void set4(const RoxMath::Vector4& v)
+            {
+                const int start = m_pos - 3;
+                if (hasSlice(start, 4))
+                {
+                    m_buf[static_cast<size_t>(start)] = v.x;
+                    m_buf[static_cast<size_t>(start + 1)] = v.y;
+                    m_buf[static_cast<size_t>(start + 2)] = v.z;
+                    m_buf[static_cast<size_t>(start + 3)] = v.w;
+                }
+            }
 
-            template<int Count> void pop() { m_pos -= Count; }
-            void pop() { --m_pos; }
+            template<int Count> void pop() { m_pos = (m_pos >= Count) ? (m_pos - Count) : 0; }
+            void pop() { if (m_pos > 0) --m_pos; }
             void call(const UserFunction& f);
             bool empty() const { return m_pos <= 0; }
+            void invalidate() {}
 
         public:
             // m_buf[0] is reserved for constant state
-            void setSize(int size) { m_buf.resize(size + 1, 0.0f); m_pos = 0; }
-            void setConstant(float value) { m_buf.resize(1, value); m_pos = 0; }
+            void setSize(int size) { if (size < 0) size = 0; m_buf.assign(static_cast<size_t>(size) + 1, 0.0f); m_pos = 0; }
+            void setConstant(float value) { m_buf.assign(1, value); m_pos = 0; }
 
         public:
             RoxStack() { setConstant(0.0f); }
 
         public:
-            void validateOp(size_t idx) {}
+            void validateOp(size_t) {}
 
         public:
             void markScalar() {}
@@ -135,8 +182,10 @@ namespace RoxFormats
             void markVec4() {}
 
         private:
-            template<typename T>
-            T& getN() { return *(reinterpret_cast<T*>(&m_buf[m_pos - sizeof(T) / sizeof(float) + 1])); }
+            bool hasSlice(int start, int count) const
+            {
+                return start >= 0 && start + count <= static_cast<int>(m_buf.size());
+            }
 
         private:
             std::vector<float> m_buf;

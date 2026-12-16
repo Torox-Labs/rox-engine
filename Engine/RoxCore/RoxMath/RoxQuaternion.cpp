@@ -15,9 +15,31 @@
 #include "RoxQuaternion.h"
 #include "RoxMatrix.h"
 #include "RoxConstants.h"
+#include <cmath>
 
 namespace RoxMath
 {
+
+namespace
+{
+bool safeNormalizeVec3(const Vector3& in, Vector3& out)
+{
+    if (!std::isfinite(in.x) || !std::isfinite(in.y) || !std::isfinite(in.z))
+        return false;
+
+    const float max_c = RoxMath::max(fabsf(in.x), RoxMath::max(fabsf(in.y), fabsf(in.z)));
+    if (max_c <= 1.0e-12f)
+        return false;
+
+    const Vector3 scaled(in.x / max_c, in.y / max_c, in.z / max_c);
+    const float len = sqrtf(scaled.lengthSq());
+    if (!std::isfinite(len) || len <= 0.0f)
+        return false;
+
+    out = scaled * (1.0f / len);
+    return true;
+}
+} // namespace
 
 Quaternion Quaternion::slerp(const Quaternion&q1,const Quaternion &q2,float t)
 {
@@ -132,88 +154,194 @@ Quaternion::Quaternion(AngleRad pitch, AngleRad yaw, AngleRad roll)
 
 Quaternion::Quaternion(const Matrix4 &m)
 {
-    const float t=m[0][0]+m[1][1]+m[2][2];
-    if(t>0)
+    Vector3 r0(m[0][0], m[0][1], m[0][2]);
+    Vector3 r1(m[1][0], m[1][1], m[1][2]);
+    Vector3 r2(m[2][0], m[2][1], m[2][2]);
+
+    const float sx = r0.length();
+    const float sy = r1.length();
+    const float sz = r2.length();
+
+    if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(sz) ||
+        sx <= 1.0e-6f || sy <= 1.0e-6f || sz <= 1.0e-6f)
     {
-        const float s=0.5f/sqrtf(t+1.0f);
-        v.x=(m[1][2]-m[2][1])*s;
-        v.y=(m[2][0]-m[0][2])*s;
-        v.z=(m[0][1]-m[1][0])*s;
-        w=0.25f/s;
+        v = Vector3();
+        w = 1.0f;
+        return;
+    }
+
+    r0 *= (1.0f / sx);
+    r1 *= (1.0f / sy);
+    r2 *= (1.0f / sz);
+
+    if (Vector3::dot(Vector3::cross(r0, r1), r2) < 0.0f)
+    {
+        r0 = -r0;
+        r1 = -r1;
+        r2 = -r2;
+    }
+
+    const float rm[3][3] = {
+        { r0.x, r0.y, r0.z },
+        { r1.x, r1.y, r1.z },
+        { r2.x, r2.y, r2.z }
+    };
+
+    const float t = rm[0][0] + rm[1][1] + rm[2][2];
+    if (t > 0.0f)
+    {
+        const float d = t + 1.0f;
+        const float s = 0.5f / sqrtf(d);
+        v.x = (rm[1][2] - rm[2][1]) * s;
+        v.y = (rm[2][0] - rm[0][2]) * s;
+        v.z = (rm[0][1] - rm[1][0]) * s;
+        w = 0.25f / s;
+    }
+    else if (rm[0][0] > rm[1][1] && rm[0][0] > rm[2][2])
+    {
+        const float d = 1.0f + rm[0][0] - rm[1][1] - rm[2][2];
+        if (d <= 0.0f)
+        {
+            v = Vector3();
+            w = 1.0f;
+            return;
+        }
+        const float s = 2.0f * sqrtf(d);
+        const float is = 1.0f / s;
+        v.x = 0.25f * s;
+        v.y = (rm[1][0] + rm[0][1]) * is;
+        v.z = (rm[2][0] + rm[0][2]) * is;
+        w = (rm[1][2] - rm[2][1]) * is;
+    }
+    else if (rm[1][1] > rm[2][2])
+    {
+        const float d = 1.0f + rm[1][1] - rm[0][0] - rm[2][2];
+        if (d <= 0.0f)
+        {
+            v = Vector3();
+            w = 1.0f;
+            return;
+        }
+        const float s = 2.0f * sqrtf(d);
+        const float is = 1.0f / s;
+        v.x = (rm[1][0] + rm[0][1]) * is;
+        v.y = 0.25f * s;
+        v.z = (rm[2][1] + rm[1][2]) * is;
+        w = (rm[2][0] - rm[0][2]) * is;
     }
     else
     {
-        if(m[0][0]>m[1][1] && m[0][0]>m[2][2])
+        const float d = 1.0f + rm[2][2] - rm[0][0] - rm[1][1];
+        if (d <= 0.0f)
         {
-            const float s=2.0f*sqrtf(1.0f+m[0][0]-m[1][1]-m[2][2]);
-            const float is=1.0f/s;
-            v.x=0.25f*s;
-            v.y=(m[1][0]+m[0][1])*is;
-            v.z=(m[2][0]+m[0][2])*is;
-            w=(m[1][2]-m[2][1])*is;
+            v = Vector3();
+            w = 1.0f;
+            return;
         }
-        else if(m[1][1] > m[2][2])
-        {
-            const float s=2.0f*sqrtf(1.0f+m[1][1]-m[0][0]-m[2][2]);
-            const float is=1.0f/s;
-            v.x=(m[1][0]+m[0][1])*is;
-            v.y=0.25f*s;
-            v.z=(m[2][1]+m[1][2])*is;
-            w=(m[2][0]-m[0][2])*is;
-        }
-        else
-        {
-            const float s=2.0f*sqrtf(1.0f+m[2][2]-m[0][0]-m[1][1]);
-            const float is=1.0f/s;
-            v.x=(m[2][0]+m[0][2])*is;
-            v.y=(m[2][1]+m[1][2])*is;
-            v.z=0.25f*s;
-            w=(m[0][1]-m[1][0])*is;
-        }
+        const float s = 2.0f * sqrtf(d);
+        const float is = 1.0f / s;
+        v.x = (rm[2][0] + rm[0][2]) * is;
+        v.y = (rm[2][1] + rm[1][2]) * is;
+        v.z = 0.25f * s;
+        w = (rm[0][1] - rm[1][0]) * is;
     }
+
+    normalize();
 }
 
 Quaternion::Quaternion(const Vector3 &axis, AngleRad angle)
 {
-    angle*=0.5f;
+    Vector3 unit_axis;
+    if (!safeNormalizeVec3(axis, unit_axis) || !std::isfinite(angle.value))
+    {
+        v = Vector3();
+        w = 1.0f;
+        return;
+    }
 
-    v=axis*sin(angle);
-    w=cos(angle);
+    angle *= 0.5f;
+    v = unit_axis * sin(angle);
+    w = cos(angle);
 }
 
 Quaternion::Quaternion(const Vector3 &from,const Vector3 &to)
 {
-    float len=sqrtf(from.lengthSq() * to.lengthSq());
-    if(len<0.0001f)
+    Vector3 u, t;
+    if (!safeNormalizeVec3(from, u) || !safeNormalizeVec3(to, t))
     {
-        w=1.0f;
+        v = Vector3();
+        w = 1.0f;
         return;
     }
 
-    w=sqrtf(0.5f*(1.0f + from.dot(to)/len));
-    v=Vector3::cross(from,to)/(len*2.0f*w);
+    const float dot = RoxMath::clamp(u.dot(t), -1.0f, 1.0f);
+    if (dot >= 1.0f - 1.0e-6f)
+    {
+        v = Vector3();
+        w = 1.0f;
+        return;
+    }
+
+    if (dot <= -1.0f + 1.0e-6f)
+    {
+        const Vector3 ortho = (fabsf(u.x) < 0.9f) ? Vector3(1.0f, 0.0f, 0.0f) : Vector3(0.0f, 1.0f, 0.0f);
+        v = Vector3::cross(u, ortho);
+        v.normalize();
+        w = 0.0f;
+        return;
+    }
+
+    v = Vector3::cross(u, t);
+    w = 1.0f + dot;
+    normalize();
 }
 
 Quaternion &Quaternion::normalize()
 {
-    const float len=sqrtf(v.lengthSq()+w*w);
-    if(len>0.00001f)
+    const float len = sqrtf(v.lengthSq() + w * w);
+    if (std::isfinite(len) && len > 0.00001f)
     {
-        const float len_inv=1.0f/len;
-        v*=len_inv;
-        w*=len_inv;
+        const float len_inv = 1.0f / len;
+        v *= len_inv;
+        w *= len_inv;
+    }
+    else
+    {
+        v = Vector3();
+        w = 1.0f;
     }
 
+    return *this;
+}
+
+Quaternion &Quaternion::invert()
+{
+    const float len_sq = v.lengthSq() + w * w;
+    if (!std::isfinite(len_sq) || len_sq <= 1.0e-10f)
+    {
+        v = Vector3();
+        w = 1.0f;
+        return *this;
+    }
+
+    const float inv_len_sq = 1.0f / len_sq;
+    v = -v * inv_len_sq;
+    w *= inv_len_sq;
     return *this;
 }
 
 Quaternion &Quaternion::applyWeight(float weight)
 {
-    v*=weight;
-    w*=weight;
-    w+=1.0f-weight;
+    if (w < 0.0f)
+    {
+        v = -v;
+        w = -w;
+    }
 
-    return *this;
+    v *= weight;
+    w = w * weight + (1.0f - weight);
+
+    return normalize();
 }
 
 Quaternion Quaternion::operator * (const Quaternion&q) const

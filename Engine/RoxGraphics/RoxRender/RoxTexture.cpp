@@ -18,6 +18,7 @@
 #include "RoxMemory/RoxTmpBuffers.h"
 
 #include <cstring>
+#include <limits>
 
 namespace RoxRender
 {
@@ -55,7 +56,14 @@ bool RoxTexture::buildTexture(const void* data_a[6], bool is_cubemap, unsigned i
         return false;
     }
 
-    const void* data = data_a ? data_a[0] : 0;
+    const void* upload_data[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    if (data_a)
+    {
+        for (int i = 0; i < (is_cubemap ? 6 : 1); ++i)
+            upload_data[i] = data_a[i];
+    }
+
+    const void* data = upload_data[0];
 
     if (format >= DXT1)
     {
@@ -111,25 +119,51 @@ bool RoxTexture::buildTexture(const void* data_a[6], bool is_cubemap, unsigned i
 
             if (data)
             {
+                const int mips = (mip_count <= 0) ? 1 : mip_count;
                 size_t size = 0;
-                for (int i = 0, w = width, h = height; i < (mip_count >= 0 ? mip_count : 1); w > 1 ? w = w / 2 : w = 1, h > 1 ? h /= 2 : h = 1, ++i)
-                    size += width * height * 4;
+                unsigned int w = width;
+                unsigned int h = height;
+                for (int i = 0; i < mips; ++i)
+                {
+                    const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
+                    if (pixels / static_cast<size_t>(w) != static_cast<size_t>(h))
+                        return false;
+                    if (pixels > std::numeric_limits<size_t>::max() / 4u)
+                        return false;
+                    const size_t mip_bytes = pixels * 4u;
+                    if (size > std::numeric_limits<size_t>::max() - mip_bytes)
+                        return false;
+                    size += mip_bytes;
+                    w = (w > 1) ? (w / 2) : 1;
+                    h = (h > 1) ? (h / 2) : 1;
+                }
 
-                tmp_buf.allocate(is_cubemap ? size * 6 : size);
+                if (is_cubemap && size > std::numeric_limits<size_t>::max() / 6u)
+                    return false;
+
+                tmp_buf.allocate(is_cubemap ? size * 6u : size);
+                if (size > 0 && !tmp_buf.getData())
+                    return false;
+
                 for (int i = 0; i < (is_cubemap ? 6 : 1); ++i)
                 {
-                    const unsigned char* from = (unsigned char*)(is_cubemap ? data_a[i] : data);
-                    unsigned char* to = (unsigned char*)tmp_buf.getData(i * size);
-                    (is_cubemap ? data_a[i] : data) = to;
+                    const unsigned char* from = static_cast<const unsigned char*>(upload_data[i]);
+                    if (!from)
+                        continue;
+
+                    unsigned char* to = static_cast<unsigned char*>(tmp_buf.getData(static_cast<size_t>(i) * size));
+                    upload_data[i] = to;
                     if (format == COLOR_RGB)
                     {
                         for (size_t j = 0; j < size; j += 4, from += 3, to += 4)
                         {
-                            memcpy(to, from, 3);
+                            to[0] = from[2];
+                            to[1] = from[1];
+                            to[2] = from[0];
                             to[3] = 255;
                         }
                     }
-                    else if (format == COLOR_BGRA)
+                    else if (format == COLOR_RGBA)
                     {
                         for (size_t j = 0; j < size; j += 4)
                         {
@@ -151,9 +185,9 @@ bool RoxTexture::buildTexture(const void* data_a[6], bool is_cubemap, unsigned i
     }
 
     if (is_cubemap)
-        m_tex = getAPIInterface().createCubemap(data_a, width, format, mip_count);
+        m_tex = getAPIInterface().createCubemap(upload_data, width, format, mip_count);
     else
-        m_tex = getAPIInterface().createTexture(data, width, height, format, mip_count);
+        m_tex = getAPIInterface().createTexture(upload_data[0], width, height, format, mip_count);
 
     tmp_buf.free();
 
@@ -195,20 +229,24 @@ bool RoxTexture::buildCubemap(const void* data[6], unsigned int width, unsigned 
 
 bool RoxTexture::updateRegion(const void* data, unsigned int x, unsigned int y, unsigned int width, unsigned int height, int mip)
 {
-    if (m_tex < 0 && m_is_cubemap)
+    if (m_tex < 0 || m_is_cubemap || !data)
         return false;
 
-    unsigned int mip_width = mip<0 ? m_width : m_width >> mip, mip_height = mip<0 ? m_height : m_height >> mip;
+    if (mip >= 32)
+        return false;
+
+    unsigned int mip_width = mip < 0 ? m_width : (m_width >> mip);
+    unsigned int mip_height = mip < 0 ? m_height : (m_height >> mip);
     if (!mip_width) mip_width = 1;
     if (!mip_height) mip_height = 1;
 
-    if (x + width > mip_width || y + height > mip_height)
+    if (x > mip_width || width > mip_width - x || y > mip_height || height > mip_height - y)
         return false;
 
     if (m_format >= DEPTH16)
         return false;
 
-    getAPIInterface().updateTexture(m_tex, data, x, y, width, height, -1);
+    getAPIInterface().updateTexture(m_tex, data, x, y, width, height, mip);
     return true;
 }
 
@@ -263,27 +301,40 @@ bool RoxTexture::getData(RoxMemory::RoxTmpBufferRef& data) const
 
 bool RoxTexture::getData(RoxMemory::RoxTmpBufferRef& data, unsigned int x, unsigned int y, unsigned int w, unsigned int h) const
 {
-    if (m_tex<0 || !w || !h || x + w>m_width || y + h > m_height)
+    if (m_tex < 0 || !w || !h || x > m_width || w > m_width - x || y > m_height || h > m_height - y)
         return false;
 
-    size_t size = w * h;
+    size_t bpp = 4;
     switch (m_format)
     {
-    case GREYSCALE: break;
-    case COLOR_RGB: size *= 3; break;
+    case GREYSCALE: bpp = 1; break;
+    case COLOR_RGB: bpp = 3; break;
 
-    case COLOR_R32F: break;
-    case COLOR_RGB32F: size *= 3 * sizeof(float); break;
-    case COLOR_RGBA32F: size *= 4 * sizeof(float); break;
+    case COLOR_R32F: bpp = sizeof(float); break;
+    case COLOR_RGB32F: bpp = 3 * sizeof(float); break;
+    case COLOR_RGBA32F: bpp = 4 * sizeof(float); break;
 
-    case DEPTH16: break; size *= 2; break;
-    case DEPTH24: break; size *= 3; break;
+    case DEPTH16: bpp = 2; break;
+    case DEPTH24: bpp = 3; break;
 
-    default: size *= 4;
+    default: bpp = 4; break;
     }
 
+    const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
+    if (pixels / static_cast<size_t>(w) != static_cast<size_t>(h))
+        return false;
+
+    const size_t faces = m_is_cubemap ? 6u : 1u;
+    if (bpp > std::numeric_limits<size_t>::max() / faces)
+        return false;
+
+    const size_t stride = bpp * faces;
+    if (pixels > std::numeric_limits<size_t>::max() / stride)
+        return false;
+
+    const size_t size = pixels * stride;
     data.allocate(size);
-    if (!getAPIInterface().getTextureData(m_tex, x, y, w, h, data.getData()))
+    if (!data.getData() || !getAPIInterface().getTextureData(m_tex, x, y, w, h, data.getData()))
     {
         data.free();
         return false;

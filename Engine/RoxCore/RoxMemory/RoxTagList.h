@@ -68,7 +68,7 @@ public:
     const t &get(int idx) const
     {
         if(idx<0 || idx>=(int)m_elements.size())
-            invalidObject<t>();
+            return invalidObject<t>();
 
         return m_elements[idx];
     }
@@ -76,7 +76,7 @@ public:
     t &get(int idx)
     {
         if(idx<0 || idx>=(int)m_elements.size())
-            invalidObject<t>();
+            return invalidObject<t>();
 
         return m_elements[idx];
     }
@@ -88,11 +88,13 @@ public:
 
         for(map::iterator it=m_tags.begin();it!=m_tags.end();++it)
         {
-            std::vector<int>::iterator e=std::find(it->second.begin(),it->second.end(),idx);
-            if(e==it->second.end())
-                continue;
-
-            it->second.erase(e);
+            std::vector<int> &indices = it->second;
+            indices.erase(std::remove(indices.begin(),indices.end(),idx),indices.end());
+            for(size_t i=0;i<indices.size();++i)
+            {
+                if(indices[i]>idx)
+                    --indices[i];
+            }
         }
 
         m_elements.erase(m_elements.begin()+idx);

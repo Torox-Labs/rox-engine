@@ -41,6 +41,10 @@ namespace RoxLogger
 
     RoxLoggerBase& log(const char* fmt, ...)
     {
+        RoxLoggerBase& logger = log();
+        if (!fmt)
+            return logger;
+
         va_list args;
         va_start(args, fmt);
 
@@ -48,23 +52,31 @@ namespace RoxLogger
         va_list args_copy;
         va_copy(args_copy, args);
 
-        int len = 0;
+        int needed = 0;
 #ifdef ROX_PLATFORM_WINDOWS
-        len = _vscprintf(fmt, args_copy) + 1;
+        needed = _vscprintf(fmt, args_copy);
 #else
-        len = vsnprintf(nullptr, 0, fmt, args_copy) + 1;
+        needed = vsnprintf(nullptr, 0, fmt, args_copy);
 #endif
         va_end(args_copy);
 
-        // Allocate and format string
-        std::string buf(len, '\0');
-        vsnprintf(&buf[0], len, fmt, args);
-        if (len > 0)
-            buf.resize(len - 1); // Remove null terminator
+        if (needed < 0)
+        {
+            va_end(args);
+            return logger;
+        }
 
+        // Allocate and format string
+        const size_t len = static_cast<size_t>(needed) + 1U;
+        std::string buf(len, '\0');
+        const int written = vsnprintf(&buf[0], len, fmt, args);
         va_end(args);
 
-        RoxLoggerBase& logger = log();
+        if (written < 0)
+            return logger;
+
+        buf.resize(static_cast<size_t>(written < needed ? written : needed)); // Remove null terminator
+
         logger << buf;
         return logger;
     }

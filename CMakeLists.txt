@@ -4,6 +4,7 @@ project(rox_engine VERSION 0.1 LANGUAGES C CXX)
 # ====== Set C++ Standard ======
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 # ====== Detect Platforms ======
 if(WIN32)
@@ -32,13 +33,91 @@ include_directories("${CMAKE_CURRENT_SOURCE_DIR}/Engine")
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}/Engine/RoxCore")
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}/Engine/RoxGraphics")
 
-# Set default build type if not specified
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE "Debug" CACHE STRING "Choose the type of build." FORCE)
+# Set default build type if not specified (single-config generators only)
+get_property(_rox_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT _rox_is_multi_config AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE "Debug" CACHE STRING "Choose the type of build (Debug, Release, RelWithDebInfo, MinSizeRel)." FORCE)
+    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "RelWithDebInfo" "MinSizeRel")
 endif()
 
-# Set configuration types
-set(CMAKE_CONFIGURATION_TYPES "Debug;Release" CACHE STRING "Available configurations" FORCE)
+# ====== Sanitizers ======
+option(ROX_ENABLE_ASAN_UBSAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(ROX_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
+
+if(ROX_ENABLE_ASAN_UBSAN AND ROX_ENABLE_TSAN)
+    message(FATAL_ERROR "ROX_ENABLE_ASAN_UBSAN and ROX_ENABLE_TSAN are mutually exclusive.")
+endif()
+
+add_library(rox_sanitizer_options INTERFACE)
+if(ROX_ENABLE_ASAN_UBSAN)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(rox_sanitizer_options INTERFACE
+            -fsanitize=address,undefined
+            -fno-omit-frame-pointer
+            -fno-sanitize-recover=undefined
+        )
+        target_link_options(rox_sanitizer_options INTERFACE
+            -fsanitize=address,undefined
+        )
+    elseif(MSVC)
+        message(STATUS "MSVC: Enabling AddressSanitizer only (UBSan is not supported on MSVC).")
+        target_compile_options(rox_sanitizer_options INTERFACE /fsanitize=address)
+    else()
+        message(WARNING "ROX_ENABLE_ASAN_UBSAN is not configured for compiler '${CMAKE_CXX_COMPILER_ID}'.")
+    endif()
+elseif(ROX_ENABLE_TSAN)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(rox_sanitizer_options INTERFACE
+            -fsanitize=thread
+            -fno-omit-frame-pointer
+        )
+        target_link_options(rox_sanitizer_options INTERFACE
+            -fsanitize=thread
+        )
+    elseif(MSVC)
+        message(FATAL_ERROR "ROX_ENABLE_TSAN is not supported on MSVC.")
+    else()
+        message(WARNING "ROX_ENABLE_TSAN is not configured for compiler '${CMAKE_CXX_COMPILER_ID}'.")
+    endif()
+endif()
+
+# ====== Engine Warnings & Release Hardening ======
+add_library(rox_engine_warnings INTERFACE)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(rox_engine_warnings INTERFACE
+        -Wall
+        -Wextra
+        -Wundef
+        -Wformat=2
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:-fstack-protector-strong>
+    )
+    if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+        target_compile_options(rox_engine_warnings INTERFACE
+            "$<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:SHELL:-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2>"
+        )
+        target_link_options(rox_engine_warnings INTERFACE
+            $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:-Wl,-z,relro,-z,now>
+            $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:-Wl,-z,noexecstack>
+        )
+    endif()
+elseif(MSVC)
+    target_compile_options(rox_engine_warnings INTERFACE
+        /W4
+        $<$<COMPILE_LANGUAGE:CXX>:/permissive->
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/GS>
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/guard:cf>
+    )
+    target_link_options(rox_engine_warnings INTERFACE
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/DYNAMICBASE>
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/NXCOMPAT>
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/GUARD:CF>
+    )
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        target_link_options(rox_engine_warnings INTERFACE
+            $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/HIGHENTROPYVA>
+        )
+    endif()
+endif()
 
 # ====== Add Subdirectories ======
 add_subdirectory(Dependencies)
@@ -47,13 +126,6 @@ add_subdirectory(Dependencies)
 add_subdirectory(Engine)
 add_subdirectory(Engine/RoxCore)
 add_subdirectory(Engine/RoxGraphics)
-
-# ======Link Directories ======
-# Prefer using full paths or imported targets in modern CMake
-link_directories(
-    # Link Directories of External Libraries
-    # Link Directories of Subdirectories
-)
 
 # ====== Platform-Specific Configurations ======
 if(EMSCRIPTEN)
@@ -90,9 +162,6 @@ if(APPLE)
     set_target_properties(${PROJECT_NAME} PROPERTIES MACOSX_BUNDLE TRUE)
 endif()
 
-# ====== Organize Sources in IDE ======
-source_group(TREE ${CMAKE_SOURCE_DIR} FILES ${SRC_FILES})
-
 # 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -105,3 +174,10 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 
 # ====== Organize Folders in IDE ======
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+
+# ====== Unit Tests ======
+option(ROX_BUILD_TESTS "Build Rox-Engine unit tests" ON)
+if(ROX_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

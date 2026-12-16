@@ -9,9 +9,32 @@
 #include <ctime>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
+#include <cmath>
 
 namespace RoxFormats
 {
+
+    static_assert(sizeof(int) == sizeof(float), "int and float must have identical size");
+
+    inline int floatToIntBits(float value)
+    {
+        int bits = 0;
+        std::memcpy(&bits, &value, sizeof(int));
+        return bits;
+    }
+
+    inline float intBitsToFloat(int bits)
+    {
+        float value = 0.0f;
+        std::memcpy(&value, &bits, sizeof(float));
+        return value;
+    }
+
+    inline float safeDiv(float num, float den)
+    {
+        return (den != 0.0f) ? (num / den) : 0.0f;
+    }
 
     enum OpType
     {
@@ -34,7 +57,20 @@ namespace RoxFormats
         OP_MUL_VEC4_SCALAR,
 
         OP_DIV,
+        OP_DIV_SCALAR,
+        OP_DIV_VEC2_SCALAR,
+        OP_DIV_VEC3_SCALAR,
+        OP_DIV_VEC4_SCALAR,
+        OP_DIV_VEC2,
+        OP_DIV_VEC3,
+        OP_DIV_VEC4,
+
         OP_NEG,
+        OP_NEG_SCALAR,
+        OP_NEG_VEC2,
+        OP_NEG_VEC3,
+        OP_NEG_VEC4,
+
         OP_POW,
         OP_LESS,
         OP_MORE,
@@ -90,31 +126,21 @@ namespace RoxFormats
         FUNC_VEC4
     };
 
-    union OpUnion
-    {
-        int i;
-        float f;
-        Brace b;
-        OpType o;
-        ReadType r;
-        FuncType fnc;
-    };
-
     struct OpStruct
     {
-        OpUnion o;
-        OpUnion a;
+        int op;
+        int arg;
 
         inline void copy(std::vector<int>& to) const
         {
-            to.push_back(o.i);
+            to.push_back(op);
             if (isRead() || isFunction())
-                to.push_back(a.i);
+                to.push_back(arg);
         }
 
         int precedence() const
         {
-            switch (o.o)
+            switch (op)
             {
             case OP_LESS:
             case OP_MORE:
@@ -134,12 +160,12 @@ namespace RoxFormats
             return 0;
         }
 
-        bool isRead() const { return o.r == READ_CONST || o.r == READ_VAR; }
-        bool isFunction() const { return o.o == OP_FUNC || o.o == OP_USER_FUNC; }
+        bool isRead() const { return op == READ_CONST || op == READ_VAR; }
+        bool isFunction() const { return op == OP_FUNC || op == OP_USER_FUNC; }
 
-        OpStruct(OpType ot) { o.o = ot; }
-        OpStruct(Brace bType) { o.b = bType; }
-        OpStruct(ReadType rType) { o.r = rType; }
+        OpStruct(OpType ot) : op(static_cast<int>(ot)), arg(0) {}
+        OpStruct(Brace bType) : op(static_cast<int>(bType)), arg(0) {}
+        OpStruct(ReadType rType) : op(static_cast<int>(rType)), arg(0) {}
     };
 
     inline bool infixToRpn(const std::vector<OpStruct>& from, std::vector<int>& to)
@@ -149,18 +175,18 @@ namespace RoxFormats
         {
             const OpStruct& os = from[i];
 
-            if (os.o.b == BRACE_LEFT)
+            if (os.op == BRACE_LEFT)
             {
                 stc.push(os);
                 continue;
             }
 
-            if (os.o.b == BRACE_RIGHT)
+            if (os.op == BRACE_RIGHT)
             {
                 if (stc.empty())
                     return false;
 
-                while (stc.top().o.b != BRACE_LEFT)
+                while (stc.top().op != BRACE_LEFT)
                 {
                     stc.top().copy(to);
                     stc.pop();
@@ -172,31 +198,34 @@ namespace RoxFormats
                 continue;
             }
 
-            if (!os.precedence())
+            const int prec = os.precedence();
+            if (!prec)
             {
                 os.copy(to);
                 continue;
             }
 
-            if (stc.empty() || os.precedence() > stc.top().precedence())
+            const bool rightAssoc = (os.op == OP_POW || os.op == OP_NEG);
+            while (!stc.empty() && stc.top().op != BRACE_LEFT)
             {
-                stc.push(os);
-                continue;
+                const int topPrec = stc.top().precedence();
+                if (topPrec > prec || (topPrec == prec && !rightAssoc))
+                {
+                    stc.top().copy(to);
+                    stc.pop();
+                }
+                else
+                {
+                    break;
+                }
             }
-
-            if (os.precedence() == stc.top().precedence() && os.precedence() == 4)
-            {
-                stc.push(os);
-                continue;
-            }
-
-            stc.top().copy(to);
-            stc.pop();
             stc.push(os);
         }
 
         while (!stc.empty())
         {
+            if (stc.top().op == BRACE_LEFT)
+                return false;
             stc.top().copy(to);
             stc.pop();
         }
@@ -212,19 +241,19 @@ namespace RoxFormats
 
         size_t i = 0;
 
-        if (isdigit(*name))
+        if (std::isdigit(static_cast<unsigned char>(*name)))
         {
             isConst = true;
             while (*name)
             {
-                if (!isdigit(*name) && *name != '.')
+                if (!std::isdigit(static_cast<unsigned char>(*name)) && *name != '.')
                     return i;
                 ++name, ++i;
             }
             return i;
         }
 
-        if (!isalpha(*name) && !strchr("_.", *name))
+        if (!std::isalpha(static_cast<unsigned char>(*name)) && !strchr("_.", *name))
             return 0;
 
         while (*name)
@@ -235,7 +264,8 @@ namespace RoxFormats
                 return i;
             }
 
-            if (!isalpha(*name) && !strchr("_.", *name) && !isdigit(*name))
+            if (!std::isalpha(static_cast<unsigned char>(*name)) && !strchr("_.", *name) &&
+                !std::isdigit(static_cast<unsigned char>(*name)))
             {
                 isVar = true;
                 return i;
@@ -263,7 +293,7 @@ namespace RoxFormats
         std::vector<OpStruct> ops;
         for (const char* c = expr; *c; ++c)
         {
-            if (*c <= ' ')
+            if (static_cast<unsigned char>(*c) <= static_cast<unsigned char>(' '))
                 continue;
 
             switch (*c)
@@ -321,44 +351,44 @@ namespace RoxFormats
             {
                 OpStruct os(OP_FUNC);
                 const std::string name(c, s);
-                if (name == "sin") os.a.fnc = FUNC_SIN;
-                else if (name == "cos") os.a.fnc = FUNC_COS;
-                else if (name == "tan") os.a.fnc = FUNC_TAN;
-                else if (name == "atan2") os.a.fnc = FUNC_ATAN2;
-                else if (name == "sqrt") os.a.fnc = FUNC_SQRT;
-                else if (name == "abs") os.a.fnc = FUNC_ABS;
-                else if (name == "rand") os.a.fnc = FUNC_RAND;
-                else if (name == "rand2") os.a.fnc = FUNC_RAND2;
-                else if (name == "min") os.a.fnc = FUNC_MIN;
-                else if (name == "max") os.a.fnc = FUNC_MAX;
-                else if (name == "floor") os.a.fnc = FUNC_FLOOR;
-                else if (name == "ceil") os.a.fnc = FUNC_CEIL;
-                else if (name == "fract") os.a.fnc = FUNC_FRACT;
-                else if (name == "mod") os.a.fnc = FUNC_MOD;
-                else if (name == "clamp") os.a.fnc = FUNC_CLAMP;
-                else if (name == "lerp") os.a.fnc = FUNC_LERP;
-                else if (name == "length") os.a.fnc = FUNC_LEN;
-                else if (name == "length2") os.a.fnc = FUNC_LEN2;
-                else if (name == "length3") os.a.fnc = FUNC_LEN3;
-                else if (name == "length4") os.a.fnc = FUNC_LEN4;
-                else if (name == "normalize") os.a.fnc = FUNC_NORM;
-                else if (name == "normalize2") os.a.fnc = FUNC_NORM2;
-                else if (name == "normalize3") os.a.fnc = FUNC_NORM3;
-                else if (name == "normalize4") os.a.fnc = FUNC_NORM4;
-                else if (name == "vec2") os.a.fnc = FUNC_VEC2;
-                else if (name == "vec3") os.a.fnc = FUNC_VEC3;
-                else if (name == "vec4") os.a.fnc = FUNC_VEC4;
+                if (name == "sin") os.arg = FUNC_SIN;
+                else if (name == "cos") os.arg = FUNC_COS;
+                else if (name == "tan") os.arg = FUNC_TAN;
+                else if (name == "atan2") os.arg = FUNC_ATAN2;
+                else if (name == "sqrt") os.arg = FUNC_SQRT;
+                else if (name == "abs") os.arg = FUNC_ABS;
+                else if (name == "rand") os.arg = FUNC_RAND;
+                else if (name == "rand2") os.arg = FUNC_RAND2;
+                else if (name == "min") os.arg = FUNC_MIN;
+                else if (name == "max") os.arg = FUNC_MAX;
+                else if (name == "floor") os.arg = FUNC_FLOOR;
+                else if (name == "ceil") os.arg = FUNC_CEIL;
+                else if (name == "fract") os.arg = FUNC_FRACT;
+                else if (name == "mod") os.arg = FUNC_MOD;
+                else if (name == "clamp") os.arg = FUNC_CLAMP;
+                else if (name == "lerp") os.arg = FUNC_LERP;
+                else if (name == "length") os.arg = FUNC_LEN;
+                else if (name == "length2") os.arg = FUNC_LEN2;
+                else if (name == "length3") os.arg = FUNC_LEN3;
+                else if (name == "length4") os.arg = FUNC_LEN4;
+                else if (name == "normalize") os.arg = FUNC_NORM;
+                else if (name == "normalize2") os.arg = FUNC_NORM2;
+                else if (name == "normalize3") os.arg = FUNC_NORM3;
+                else if (name == "normalize4") os.arg = FUNC_NORM4;
+                else if (name == "vec2") os.arg = FUNC_VEC2;
+                else if (name == "vec3") os.arg = FUNC_VEC3;
+                else if (name == "vec4") os.arg = FUNC_VEC4;
                 else
                 {
-                    os.o.o = OP_USER_FUNC;
-                    os.a.i = -1;
+                    os.op = OP_USER_FUNC;
+                    os.arg = -1;
                     for (int i = 0; i < static_cast<int>(m_functions.size()); ++i)
                     {
                         if (m_functions[i].name == name)
-                            os.a.i = i;
+                            os.arg = i;
                     }
 
-                    if (os.a.i < 0)
+                    if (os.arg < 0)
                         return false;
                 }
 
@@ -379,7 +409,7 @@ namespace RoxFormats
                         continue;
 
                     OpStruct os(READ_CONST);
-                    os.a.f = m_constants[i].second;
+                    os.arg = floatToIntBits(m_constants[i].second);
                     ops.emplace_back(os);
                     isConstant = true;
                     break;
@@ -388,7 +418,7 @@ namespace RoxFormats
                 if (!isConstant)
                 {
                     OpStruct os(READ_VAR);
-                    os.a.i = addVar(str.c_str());
+                    os.arg = addVar(str.c_str());
                     ops.emplace_back(os);
                 }
 
@@ -400,9 +430,11 @@ namespace RoxFormats
                 const std::string str(c, s);
                 c += s - 1;
                 OpStruct os(READ_CONST);
+                float val = 0.0f;
                 std::istringstream iss(str);
-                if (!(iss >> os.a.f))
-                    os.a.f = 0.0f;
+                if (!(iss >> val))
+                    val = 0.0f;
+                os.arg = floatToIntBits(val);
                 ops.emplace_back(os);
                 continue;
             }
@@ -415,13 +447,13 @@ namespace RoxFormats
         {
             if (!ops[i].isFunction())
             {
-                if (ops[i].o.o == OP_SUB && i + 1 < ops.size() &&
-                    (ops[i + 1].isRead() || ops[i + 1].o.b == BRACE_LEFT || ops[i + 1].isFunction()))
+                if (ops[i].op == OP_SUB && i + 1 < ops.size() &&
+                    (ops[i + 1].isRead() || ops[i + 1].op == BRACE_LEFT || ops[i + 1].isFunction()))
                 {
-                    if (i && (ops[i - 1].isRead() || ops[i - 1].o.b == BRACE_RIGHT))
+                    if (i && (ops[i - 1].isRead() || ops[i - 1].op == BRACE_RIGHT))
                         continue;
 
-                    ops[i].o.o = OP_NEG;
+                    ops[i].op = OP_NEG;
                 }
                 continue;
             }
@@ -429,13 +461,13 @@ namespace RoxFormats
             ops.insert(ops.begin() + i, OpStruct(BRACE_LEFT));
             for (size_t j = ++i, needBrace = 0; j < ops.size(); ++j)
             {
-                if (ops[j].o.b == BRACE_LEFT)
+                if (ops[j].op == BRACE_LEFT)
                 {
                     ++needBrace;
                     continue;
                 }
 
-                if (ops[j].o.b == BRACE_RIGHT && !(--needBrace))
+                if (ops[j].op == BRACE_RIGHT && !(--needBrace))
                 {
                     ops.insert(ops.begin() + j, OpStruct(BRACE_RIGHT));
                     break;
@@ -453,7 +485,7 @@ namespace RoxFormats
 
         if (m_ops.size() == 2 && m_ops[0] == READ_CONST)
         {
-            m_stack.setConstant(*reinterpret_cast<const float*>(&m_ops[1]));
+            m_stack.setConstant(intBitsToFloat(m_ops[1]));
             m_ops.clear();
             return true;
         }
@@ -493,8 +525,10 @@ namespace RoxFormats
     template<typename T>
     float RoxMathExprParser::calculate(T& stack) const
     {
-        float a, a2;
-        RoxMath::Vector4 v;
+        float a = 0.0f, a2 = 0.0f;
+        RoxMath::Vector2 v2;
+        RoxMath::Vector3 v3;
+        RoxMath::Vector4 v4;
         stack.clear();
         const size_t opsSize = m_ops.size();
         for (size_t i = 0; i < opsSize; ++i)
@@ -502,11 +536,17 @@ namespace RoxFormats
             switch (m_ops[i])
             {
             case READ_CONST:
-                stack.add(*reinterpret_cast<const float*>(&m_ops[++i]));
+                if (i + 1 >= opsSize) { stack.invalidate(); return 0.0f; }
+                stack.add(intBitsToFloat(m_ops[++i]));
                 break;
             case READ_VAR:
-                stack.add(m_vars[m_ops[++i]]);
+            {
+                if (i + 1 >= opsSize) { stack.invalidate(); return 0.0f; }
+                const int varIdx = m_ops[++i];
+                if (varIdx < 0 || varIdx >= static_cast<int>(m_vars.size())) { stack.invalidate(); return 0.0f; }
+                stack.add(m_vars[static_cast<size_t>(varIdx)]);
                 break;
+            }
 
             case OP_SUB_SCALAR:
                 a = stack.get();
@@ -514,19 +554,19 @@ namespace RoxFormats
                 stack.get() -= a;
                 break;
             case OP_SUB_VEC2:
-                v.xy() = stack.get2();
+                v2 = stack.get2();
                 stack.template pop<2>();
-                stack.get2() -= v.xy();
+                stack.set2(stack.get2() - v2);
                 break;
             case OP_SUB_VEC3:
-                v.xyz() = stack.get3();
+                v3 = stack.get3();
                 stack.template pop<3>();
-                stack.get3() -= v.xyz();
+                stack.set3(stack.get3() - v3);
                 break;
             case OP_SUB_VEC4:
-                v = stack.get4();
+                v4 = stack.get4();
                 stack.template pop<4>();
-                stack.get4() -= v;
+                stack.set4(stack.get4() - v4);
                 break;
 
             case OP_ADD_SCALAR:
@@ -535,19 +575,19 @@ namespace RoxFormats
                 stack.get() += a;
                 break;
             case OP_ADD_VEC2:
-                v.xy() = stack.get2();
+                v2 = stack.get2();
                 stack.template pop<2>();
-                stack.get2() += v.xy();
+                stack.set2(stack.get2() + v2);
                 break;
             case OP_ADD_VEC3:
-                v.xyz() = stack.get3();
+                v3 = stack.get3();
                 stack.template pop<3>();
-                stack.get3() += v.xyz();
+                stack.set3(stack.get3() + v3);
                 break;
             case OP_ADD_VEC4:
-                v = stack.get4();
+                v4 = stack.get4();
                 stack.template pop<4>();
-                stack.get4() += v;
+                stack.set4(stack.get4() + v4);
                 break;
 
             case OP_MUL_SCALAR:
@@ -558,24 +598,89 @@ namespace RoxFormats
             case OP_MUL_VEC2_SCALAR:
                 a = stack.get();
                 stack.pop();
-                stack.get2() *= a;
+                stack.set2(stack.get2() * a);
                 break;
             case OP_MUL_VEC3_SCALAR:
                 a = stack.get();
                 stack.pop();
-                stack.get3() *= a;
+                stack.set3(stack.get3() * a);
                 break;
             case OP_MUL_VEC4_SCALAR:
                 a = stack.get();
                 stack.pop();
-                stack.get4() *= a;
+                stack.set4(stack.get4() * a);
                 break;
 
-            case OP_DIV:
+            case OP_DIV_SCALAR:
                 a = stack.get();
                 stack.pop();
-                stack.get() /= a;
+                stack.get() = safeDiv(stack.get(), a);
                 break;
+            case OP_DIV_VEC2_SCALAR:
+                a = stack.get();
+                stack.pop();
+                v2 = (a != 0.0f) ? (stack.get2() / a) : RoxMath::Vector2();
+                stack.set2(v2);
+                break;
+            case OP_DIV_VEC3_SCALAR:
+                a = stack.get();
+                stack.pop();
+                v3 = (a != 0.0f) ? (stack.get3() / a) : RoxMath::Vector3();
+                stack.set3(v3);
+                break;
+            case OP_DIV_VEC4_SCALAR:
+                a = stack.get();
+                stack.pop();
+                v4 = (a != 0.0f) ? (stack.get4() / a) : RoxMath::Vector4();
+                stack.set4(v4);
+                break;
+            case OP_DIV_VEC2:
+            {
+                v2 = stack.get2();
+                stack.template pop<2>();
+                RoxMath::Vector2 lhs = stack.get2();
+                lhs.x = safeDiv(lhs.x, v2.x);
+                lhs.y = safeDiv(lhs.y, v2.y);
+                stack.set2(lhs);
+                break;
+            }
+            case OP_DIV_VEC3:
+            {
+                v3 = stack.get3();
+                stack.template pop<3>();
+                RoxMath::Vector3 lhs = stack.get3();
+                lhs.x = safeDiv(lhs.x, v3.x);
+                lhs.y = safeDiv(lhs.y, v3.y);
+                lhs.z = safeDiv(lhs.z, v3.z);
+                stack.set3(lhs);
+                break;
+            }
+            case OP_DIV_VEC4:
+            {
+                v4 = stack.get4();
+                stack.template pop<4>();
+                RoxMath::Vector4 lhs = stack.get4();
+                lhs.x = safeDiv(lhs.x, v4.x);
+                lhs.y = safeDiv(lhs.y, v4.y);
+                lhs.z = safeDiv(lhs.z, v4.z);
+                lhs.w = safeDiv(lhs.w, v4.w);
+                stack.set4(lhs);
+                break;
+            }
+
+            case OP_NEG_SCALAR:
+                stack.get() = -stack.get();
+                break;
+            case OP_NEG_VEC2:
+                stack.set2(-stack.get2());
+                break;
+            case OP_NEG_VEC3:
+                stack.set3(-stack.get3());
+                break;
+            case OP_NEG_VEC4:
+                stack.set4(-stack.get4());
+                break;
+
             case OP_LESS:
                 a = stack.get();
                 stack.pop();
@@ -601,11 +706,9 @@ namespace RoxFormats
                 stack.pop();
                 stack.get() = powf(stack.get(), a);
                 break;
-            case OP_NEG:
-                stack.get() = -stack.get();
-                break;
 
             case OP_FUNC:
+                if (i + 1 >= opsSize) { stack.invalidate(); return 0.0f; }
                 switch (static_cast<FuncType>(m_ops[++i]))
                 {
                 case FUNC_RAND:
@@ -626,7 +729,8 @@ namespace RoxFormats
                     stack.get() = atan2f(stack.get(), a);
                     break;
                 case FUNC_SQRT:
-                    stack.get() = sqrtf(stack.get());
+                    a = stack.get();
+                    stack.get() = (a >= 0.0f) ? sqrtf(a) : 0.0f;
                     break;
                 case FUNC_ABS:
                     stack.get() = fabsf(stack.get());
@@ -653,7 +757,7 @@ namespace RoxFormats
                 case FUNC_MOD:
                     a = stack.get();
                     stack.pop();
-                    stack.get() = fmodf(stack.get(), a);
+                    stack.get() = (a != 0.0f) ? fmodf(stack.get(), a) : 0.0f;
                     break;
 
                 case FUNC_RAND2:
@@ -679,28 +783,40 @@ namespace RoxFormats
                     break;
 
                 case FUNC_LEN2:
-                    stack.get2().x = stack.get2().length();
+                    a = stack.get2().length();
                     stack.pop();
+                    stack.get() = a;
+                    stack.markScalar();
                     break;
                 case FUNC_LEN3:
-                    stack.get3().x = stack.get3().length();
+                    a = stack.get3().length();
                     stack.template pop<2>();
+                    stack.get() = a;
+                    stack.markScalar();
                     break;
                 case FUNC_LEN4:
-                    stack.get4().x = stack.get4().length();
+                    a = stack.get4().length();
                     stack.template pop<3>();
+                    stack.get() = a;
+                    stack.markScalar();
                     break;
 
                 case FUNC_NORM2:
-                    stack.get2().normalize();
+                    v2 = stack.get2();
+                    v2.normalize();
+                    stack.set2(v2);
                     stack.markVec2();
                     break;
                 case FUNC_NORM3:
-                    stack.get3().normalize();
+                    v3 = stack.get3();
+                    v3.normalize();
+                    stack.set3(v3);
                     stack.markVec3();
                     break;
                 case FUNC_NORM4:
-                    stack.get4().normalize();
+                    v4 = stack.get4();
+                    v4.normalize();
+                    stack.set4(v4);
                     stack.markVec4();
                     break;
 
@@ -718,19 +834,34 @@ namespace RoxFormats
                 case FUNC_NORM:
                     stack.validateOp(i);
                     break;
+
+                default:
+                    stack.invalidate();
+                    return 0.0f;
                 }
                 break;
 
             case OP_USER_FUNC:
-                stack.call(m_functions[m_ops[++i]]);
+            {
+                if (i + 1 >= opsSize) { stack.invalidate(); return 0.0f; }
+                const int fnIdx = m_ops[++i];
+                if (fnIdx < 0 || fnIdx >= static_cast<int>(m_functions.size())) { stack.invalidate(); return 0.0f; }
+                stack.call(m_functions[static_cast<size_t>(fnIdx)]);
                 stack.markScalar();
                 break;
+            }
 
             case OP_SUB:
             case OP_ADD:
             case OP_MUL:
+            case OP_DIV:
+            case OP_NEG:
                 stack.validateOp(i);
                 break;
+
+            default:
+                stack.invalidate();
+                return 0.0f;
             }
         }
 
@@ -739,22 +870,33 @@ namespace RoxFormats
 
     void RoxMathExprParser::RoxStack::call(const UserFunction& f)
     {
-        float ret[32];
-        m_pos -= f.argsCount - 1;
-        f.f(&m_buf[m_pos], ret);
-        std::memcpy(&m_buf[m_pos], ret, f.returnCount * sizeof(float));
-        m_pos += f.returnCount - 1;
+        const int args = static_cast<int>(f.argsCount);
+        const int rets = static_cast<int>(f.returnCount);
+        if (args < 0 || rets < 1 || rets > 32 || !f.f)
+            return;
+
+        const int newBase = m_pos - args + 1;
+        if (newBase < 1 || newBase + args > static_cast<int>(m_buf.size()) ||
+            newBase + rets > static_cast<int>(m_buf.size()))
+            return;
+
+        float ret[32] = {};
+        f.f(&m_buf[static_cast<size_t>(newBase)], ret);
+        std::memcpy(&m_buf[static_cast<size_t>(newBase)], ret, static_cast<size_t>(rets) * sizeof(float));
+        m_pos = newBase + rets - 1;
     }
 
     void RoxMathExprParser::RoxStackValidator::call(const UserFunction& f)
     {
-        if (f.argsCount > static_cast<int>(m_buf.size()))
+        const int args = static_cast<int>(f.argsCount);
+        const int rets = static_cast<int>(f.returnCount);
+        if (args < 0 || rets < 1 || rets > 32 || args > static_cast<int>(m_buf.size()))
         {
             m_valid = false;
             return;
         }
 
-        m_buf.resize(m_buf.size() - f.argsCount + f.returnCount, 1);
+        m_buf.resize(m_buf.size() - static_cast<size_t>(args) + static_cast<size_t>(rets), 1);
         if (static_cast<int>(m_buf.size()) > m_size)
             m_size = static_cast<int>(m_buf.size());
     }
@@ -768,7 +910,7 @@ namespace RoxFormats
         }
 
         int type2 = m_buf.back();
-        if (type2 > static_cast<int>(m_buf.size()))
+        if (type2 < 1 || type2 > 4 || type2 > static_cast<int>(m_buf.size()))
         {
             m_valid = false;
             return;
@@ -777,15 +919,29 @@ namespace RoxFormats
         switch (m_ops[idx])
         {
         case FUNC_LEN:
-            m_ops[idx] += type2;
-            m_buf.resize(m_buf.size() - (type2 - 1));
+            if (type2 < 2 || type2 > 4)
+            {
+                m_valid = false;
+                return;
+            }
+            m_ops[idx] += (type2 - 1);
+            m_buf.resize(m_buf.size() - static_cast<size_t>(type2 - 1));
+            m_buf.back() = 1;
             return;
         case FUNC_NORM:
+            if (type2 < 2 || type2 > 4)
+            {
+                m_valid = false;
+                return;
+            }
+            m_ops[idx] += (type2 - 1);
+            return;
+        case OP_NEG:
             m_ops[idx] += type2;
             return;
         }
 
-        m_buf.resize(m_buf.size() - type2);
+        m_buf.resize(m_buf.size() - static_cast<size_t>(type2));
 
         if (m_buf.empty())
         {
@@ -795,7 +951,7 @@ namespace RoxFormats
 
         int type1 = m_buf.back();
 
-        if (type1 > static_cast<int>(m_buf.size()))
+        if (type1 < 1 || type1 > 4 || type1 > static_cast<int>(m_buf.size()))
         {
             m_valid = false;
             return;
@@ -816,6 +972,19 @@ namespace RoxFormats
             if (type2 == 1)
             {
                 m_ops[idx] += type1;
+                return;
+            }
+            break;
+
+        case OP_DIV:
+            if (type2 == 1)
+            {
+                m_ops[idx] += type1;
+                return;
+            }
+            if (type1 == type2 && type1 >= 2 && type1 <= 4)
+            {
+                m_ops[idx] = OP_DIV_VEC2 + (type1 - 2);
                 return;
             }
             break;
@@ -928,15 +1097,32 @@ namespace RoxFormats
 
     void RoxMathExprParser::setFunction(const char* name, int argsCount, int returnCount, Function f)
     {
-        if (!name || !f || returnCount < 1 || returnCount > 32)
+        if (!name || !f || argsCount < 0 || argsCount > 127 || returnCount < 1 || returnCount > 32)
             return;
 
         for (size_t i = 0; i < m_functions.size(); ++i)
         {
             if (m_functions[i].name == name)
             {
-                m_functions[i].argsCount = argsCount;
+                m_functions[i].argsCount = static_cast<char>(argsCount);
+                m_functions[i].returnCount = static_cast<char>(returnCount);
                 m_functions[i].f = f;
+
+                if (!m_ops.empty())
+                {
+                    RoxStackValidator v(m_ops);
+                    calculate(v);
+                    if (!v.isValid())
+                    {
+                        m_ops.clear();
+                        m_opsCount = 0;
+                        m_stack.setConstant(0.0f);
+                    }
+                    else
+                    {
+                        m_stack.setSize(v.getSize());
+                    }
+                }
                 return;
             }
         }

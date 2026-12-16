@@ -1,5 +1,5 @@
 # ====== Define Sources ======
-file(GLOB_RECURSE RENDER_SRC "*.cpp" "*.h")
+file(GLOB_RECURSE RENDER_SRC CONFIGURE_DEPENDS "*.cpp" "*.h")
 
 # ====== Add Library ======
 add_library(RoxRender STATIC ${RENDER_SRC})
@@ -11,7 +11,8 @@ target_include_directories(RoxRender
 )
 
 # ====== Link Interface Libraries ======
-target_link_libraries(RoxRender PRIVATE GLAD)
+target_compile_features(RoxRender PUBLIC cxx_std_17)
+target_link_libraries(RoxRender PRIVATE GLAD rox_sanitizer_options rox_engine_warnings)
 
 
 # ====== Set File Language To Objective C++ ======

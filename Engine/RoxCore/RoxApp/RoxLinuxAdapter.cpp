@@ -436,6 +436,11 @@ namespace RoxApp
             if (s_xErrorOccurred || !m_context)
             {
                 RoxSystem::log() << "RoxLinuxAdapter: OpenGL 3.3 core context not available, falling back\n";
+                if (m_context)
+                {
+                    s_glx.glxDestroyContext(m_display, m_context);
+                    XSync(m_display, False);
+                }
                 m_context = nullptr;
                 s_xErrorOccurred = false;
             }
@@ -448,14 +453,20 @@ namespace RoxApp
             XSync(m_display, False);
         }
 
-        XSetErrorHandler(previousHandler);
-
         if (!m_context || s_xErrorOccurred)
         {
             RoxSystem::log() << "RoxLinuxAdapter: failed to create OpenGL context\n";
+            if (m_context)
+            {
+                s_glx.glxDestroyContext(m_display, m_context);
+                XSync(m_display, False);
+            }
+            XSetErrorHandler(previousHandler);
             m_context = nullptr;
             return false;
         }
+
+        XSetErrorHandler(previousHandler);
 
         XMapWindow(m_display, m_window);
         XFlush(m_display);

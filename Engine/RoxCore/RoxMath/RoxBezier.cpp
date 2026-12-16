@@ -45,6 +45,12 @@ namespace RoxMath
 
 	float RoxBezier::get(float x) const
 	{
+		if (std::isnan(x) || x <= 0.0f)
+			return 0.0f;
+
+		if (x >= 1.0f)
+			return 1.0f;
+
 		if (m_linear)
 			return x;
 

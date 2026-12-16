@@ -48,7 +48,7 @@ namespace RoxRender
 		return 1;
 	}
 
-	static bool isNameChar(char c) { return isalnum(c) || c == '_'; }
+	static bool isNameChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
 	bool RoxShaderCodeParser::convertToHlsl()
 	{
@@ -546,14 +546,17 @@ namespace RoxRender
 
 					for (int j = 0; j < (int)functions.size(); ++j)
 					{
-						for (size_t pos = m_code.find(functions[j].c_str(), func_start); pos < i; pos = m_code.find(
-																									  functions[j].c_str(), pos + 1))
+						for (size_t pos = m_code.find(functions[j].c_str(), func_start);
+						     pos != std::string::npos && pos < i;
+						     pos = m_code.find(functions[j].c_str(), pos + 1))
 						{
-							if (isNameChar(m_code[pos - 1]) || isNameChar(m_code[pos + functions[j].length()]))
+							const size_t after_pos = pos + functions[j].length();
+							if ((pos > 0 && isNameChar(m_code[pos - 1])) ||
+							    (after_pos < m_code.length() && isNameChar(m_code[after_pos])))
 								continue;
 
 							size_t arg_start = m_code.find('(', pos);
-							if (arg_start > i)
+							if (arg_start == std::string::npos || arg_start >= i)
 								continue;
 
 							const bool add_comma = hasArgs(m_code, ++arg_start);
@@ -577,25 +580,24 @@ namespace RoxRender
 					continue;
 
 				size_t arg_start = m_code.rfind('(', i);
-				if (arg_start == std::string::npos)
+				if (arg_start == std::string::npos || arg_start == 0)
 				{
 					m_error = "invalid function";
 					return false;
 				}
 
 				size_t name_end = arg_start;
-				while (name_end > 1)
-					if (m_code[name_end] > ' ')
-						break;
-					else
-						--name_end;
-				size_t name_start = name_end - 1;
-				while (name_start > 0)
-					if (m_code[name_start] <= ' ')
-						break;
-					else
-						--name_start;
-				++name_start;
+				while (name_end > 0 && m_code[name_end - 1] <= ' ')
+					--name_end;
+				if (name_end == 0)
+				{
+					m_error = "invalid function";
+					return false;
+				}
+
+				size_t name_start = name_end;
+				while (name_start > 0 && m_code[name_start - 1] > ' ')
+					--name_start;
 				const std::string name = m_code.substr(name_start, name_end - name_start);
 
 				const bool add_comma = hasArgs(m_code, ++arg_start);
@@ -839,12 +841,20 @@ namespace RoxRender
 		while (m_code.find("//") != std::string::npos)
 		{
 			const size_t from = m_code.find("//");
-			m_code.erase(from, m_code.find_first_of("\n\r", from + 1) - from);
+			const size_t to = m_code.find_first_of("\n\r", from + 1);
+			if (to == std::string::npos)
+				m_code.erase(from);
+			else
+				m_code.erase(from, to - from);
 		}
 		while (m_code.find("/*") != std::string::npos)
 		{
 			const size_t from = m_code.find("/*");
-			m_code.erase(from, (m_code.find("*/", from + 2) - from) + 2);
+			const size_t to = m_code.find("*/", from + 2);
+			if (to == std::string::npos)
+				m_code.erase(from);
+			else
+				m_code.erase(from, (to - from) + 2);
 		}
 	}
 
@@ -855,6 +865,8 @@ namespace RoxRender
 		for (size_t i = code.find(str); i != std::string::npos; i = code.find(str, i))
 		{
 			size_t type_from = i + str_len + 1;
+			if (type_from >= code.length())
+				return false;
 			while (code[type_from] <= ' ')
 				if (++type_from >= code.length())
 					return false;
@@ -864,6 +876,8 @@ namespace RoxRender
 					return false;
 
 			size_t name_from = type_to + 1;
+			if (name_from >= code.length())
+				return false;
 			while (code[name_from] <= ' ')
 				if (++name_from >= code.length())
 					return false;
@@ -876,6 +890,11 @@ namespace RoxRender
 			const std::string type_name = code.substr(type_from, type_to - type_from);
 
 			size_t last = name_to;
+			if (last >= code.length())
+			{
+				error.append("unclosed ; on variable declaration\n");
+				return false;
+			}
 			while (code[last] != ';')
 			{
 				if (++last >= code.length())
@@ -887,7 +906,7 @@ namespace RoxRender
 
 			int count = 1;
 			size_t array_from = code.find('[', name_to);
-			if (array_from < last)
+			if (array_from != std::string::npos && array_from < last && array_from + 1 < code.length())
 				count = atoi(&code[array_from + 1]);
 
 			if (count <= 0)
@@ -1111,7 +1130,7 @@ namespace RoxRender
 	static bool isNumericOnlyVar(const std::string &s)
 	{
 		for (size_t i = 0; i < s.size(); ++i)
-			if (isalpha(s[i]) || s[i] == '_')
+			if (std::isalpha(static_cast<unsigned char>(s[i])) || s[i] == '_')
 				return false;
 		return true;
 	}

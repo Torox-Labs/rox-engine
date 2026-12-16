@@ -110,11 +110,11 @@ namespace
             const void* cube_white_data[6] = { white_data, white_data, white_data, white_data, white_data, white_data };
 
             SharedTexture cube_red_res;
-            cube_red_res.tex.buildTexture(cube_red_data, 1, 1, RoxRender::RoxTexture::COLOR_RGBA);
+            cube_red_res.tex.buildCubemap(cube_red_data, 1, 1, RoxRender::RoxTexture::COLOR_RGBA);
             missing_cube_red.create(cube_red_res);
 
             SharedTexture cube_white_res;
-            cube_white_res.tex.buildTexture(cube_white_data, 1, 1, RoxRender::RoxTexture::COLOR_RGBA);
+            cube_white_res.tex.buildCubemap(cube_white_data, 1, 1, RoxRender::RoxTexture::COLOR_RGBA);
             missing_cube_white.create(cube_white_res);
 
             initialised = true;
@@ -286,7 +286,11 @@ void RoxMaterialInternal::set(const char* pass_name) const
 
     p.m_shader.internal().set();
     for (int uniform_idx = 0; uniform_idx < (int)p.m_uniforms_idxs_map.size(); ++uniform_idx)
-        m_params[p.m_uniforms_idxs_map[uniform_idx]].applyToShader(p.m_shader, uniform_idx);
+    {
+        const int param_idx = p.m_uniforms_idxs_map[uniform_idx];
+        if (param_idx >= 0 && param_idx < (int)m_params.size())
+            m_params[param_idx].applyToShader(p.m_shader, uniform_idx);
+    }
 
     for (int i = 0; i < (int)p.m_pass_params.size(); ++i)
     {
@@ -299,7 +303,7 @@ void RoxMaterialInternal::set(const char* pass_name) const
     for (int slot_idx = 0; slot_idx < (int)p.m_textures_slots_map.size(); ++slot_idx)
     {
         int texture_idx = p.m_textures_slots_map[slot_idx];
-        if (texture_idx < 0)
+        if (texture_idx < 0 || texture_idx >= (int)m_textures.size())
             continue;
 
         if (m_textures[texture_idx].proxy.isValid())
@@ -332,26 +336,34 @@ void RoxMaterialInternal::set(const char* pass_name) const
 
 void RoxMaterialInternal::unset() const
 {
-    if (m_last_set_pass_idx < 0)
+    if (m_last_set_pass_idx < 0 || m_last_set_pass_idx >= (int)m_passes.size())
+    {
+        m_last_set_pass_idx = -1;
         return;
+    }
 
+    updatePassesMaps();
     const Pass& p = m_passes[m_last_set_pass_idx];
     p.m_shader.internal().unset();
 
-    if (p.m_render_state.blend)
-        RoxRender::Blend::disable();
-
-    if (!p.m_render_state.zwrite)
-        RoxRender::Zwrite::enable();
-
-    if (!p.m_render_state.color_write)
-        RoxRender::ColorWrite::enable();
+    RoxRender::setState(RoxRender::State());
 
     for (int slot_idx = 0; slot_idx < (int)p.m_textures_slots_map.size(); ++slot_idx)
     {
         const int texture_idx = (int)p.m_textures_slots_map[slot_idx];
         if (texture_idx >= 0 && texture_idx < (int)m_textures.size() && m_textures[texture_idx].proxy.isValid())
             m_textures[texture_idx].proxy->internal().unset();
+        if (texture_idx >= 0)
+            RoxRender::RoxTexture::unbind(static_cast<unsigned int>(slot_idx));
+    }
+
+    for (size_t i = 0; i < global_textures_replace.size(); ++i)
+    {
+        const int slot = p.m_shader.internal().getTextureSlot(global_textures_replace[i].first.c_str());
+        if (slot < 0)
+            continue;
+
+        RoxRender::RoxTexture::unbind(static_cast<unsigned int>(slot));
     }
 
     m_last_set_pass_idx = -1;
@@ -451,7 +463,7 @@ void RoxMaterialInternal::Pass::updatePassParams()
 void RoxMaterialInternal::Pass::updateMaps(const RoxMaterialInternal& m) const
 {
     m_uniforms_idxs_map.resize(m_shader.internal().getUniformsCount());
-    std::fill(m_uniforms_idxs_map.begin(), m_uniforms_idxs_map.end(), 0); // params should exist if idxs_map was rebuilt properly
+    std::fill(m_uniforms_idxs_map.begin(), m_uniforms_idxs_map.end(), -1);
     for (int uniform_idx = 0; uniform_idx < m_shader.internal().getUniformsCount(); ++uniform_idx)
     {
         const std::string& name = m_shader.internal().getUniform(uniform_idx).name;
@@ -534,6 +546,11 @@ void RoxMaterialInternal::removePass(const char* pass_name)
     const int idx = getPassIdx(pass_name);
     if (idx < 0)
         return;
+
+    if (m_last_set_pass_idx == idx)
+        m_last_set_pass_idx = -1;
+    else if (m_last_set_pass_idx > idx)
+        --m_last_set_pass_idx;
 
     m_passes.erase(m_passes.begin() + idx);
     m_should_rebuild_passes_maps = true;

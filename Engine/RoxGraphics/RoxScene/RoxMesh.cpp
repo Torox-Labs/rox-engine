@@ -36,6 +36,12 @@ namespace RoxScene
 namespace
 {
 
+inline bool isValidAabb(const RoxMath::Aabb& box)
+{
+    return box.delta.x >= 0.0f && box.delta.y >= 0.0f && box.delta.z >= 0.0f &&
+           box.delta.lengthSq() > 1.0e-6f;
+}
+
 RoxMaterial::Pass& materialDefaultPass(RoxMaterial& m)
 {
     int idx = m.getPassIdx(RoxMaterial::default_pass);
@@ -390,11 +396,11 @@ bool RoxMeshInternal::initFromShared()
         m_shared->materials[i].internal().skeletonChanged(&m_skeleton);
 
     m_recalc_aabb = true;
-    m_has_aabb = m_shared->aabb.delta.lengthSq() > 1.0e-6f;
+    m_has_aabb = isValidAabb(m_shared->aabb);
 
     m_groups.resize(m_shared->groups.size());
     for (int i = 0; i < (int)m_groups.size(); ++i)
-        m_groups[i].has_aabb = m_shared->groups[i].aabb.delta.lengthSq() > 1.0e-6f;
+        m_groups[i].has_aabb = isValidAabb(m_shared->groups[i].aabb);
 
     return true;
 }
@@ -442,11 +448,18 @@ int RoxMeshInternal::getMaterialsCount() const
 
 const RoxMaterial& RoxMeshInternal::mat(int idx) const
 {
+    if (!m_shared.isValid() || idx < 0)
+        return RoxMemory::invalidObject<RoxMaterial>();
+
     const int shared_mat_count = (int)m_shared->materials.size();
     if (idx < shared_mat_count)
         return m_shared->materials[idx];
 
-    return m_replaced_materials[idx - shared_mat_count];
+    const int local_idx = idx - shared_mat_count;
+    if (local_idx >= (int)m_replaced_materials.size())
+        return RoxMemory::invalidObject<RoxMaterial>();
+
+    return m_replaced_materials[local_idx];
 }
 
 int RoxMeshInternal::getMatIdx(int group_idx) const
@@ -458,7 +471,12 @@ int RoxMeshInternal::getMatIdx(int group_idx) const
         return -1;
 
     if (group_idx < (int)m_replaced_materials_idx.size())
-        return m_replaced_materials_idx[group_idx];
+    {
+        const int mat_idx = m_replaced_materials_idx[group_idx];
+        if (mat_idx < 0 || mat_idx >= getMaterialsCount())
+            return -1;
+        return mat_idx;
+    }
 
     if (group_idx >= (int)m_shared->groups.size())
         return -1;
@@ -592,35 +610,46 @@ RoxMaterial& RoxMesh::modifyMaterial(int idx)
     if (idx < 0 || idx >= (int)internal().m_shared->groups.size())
         return RoxMemory::invalidObject<RoxMaterial>();
 
-    int shared_mat_count = (int)internal().m_shared->materials.size();
+    const int shared_mat_count = (int)internal().m_shared->materials.size();
 
     if (internal().m_replaced_materials_idx.empty())
     {
         m_internal.m_replaced_materials_idx.resize(internal().m_shared->groups.size());
         for (int i = 0; i < (int)internal().m_shared->groups.size(); ++i)
-            m_internal.m_replaced_materials_idx[i] = internal().m_shared->groups[i].material_idx;
+        {
+            const unsigned int g_mat = internal().m_shared->groups[i].material_idx;
+            m_internal.m_replaced_materials_idx[i] =
+                (g_mat < internal().m_shared->materials.size()) ? static_cast<int>(g_mat) : -1;
+        }
 
         //preallocate because modifyMaterial shouldn't ruin getMaterial
         m_internal.m_replaced_materials.resize(m_internal.m_replaced_materials_idx.size());
     }
     else
     {
-        int replaced_idx = internal().m_replaced_materials_idx[idx];
+        const int replaced_idx = internal().m_replaced_materials_idx[idx];
         if (replaced_idx >= shared_mat_count)
-            return m_internal.m_replaced_materials[replaced_idx - shared_mat_count];
+        {
+            const int local_idx = replaced_idx - shared_mat_count;
+            if (local_idx < 0 || local_idx >= (int)m_internal.m_replaced_materials.size())
+                return RoxMemory::invalidObject<RoxMaterial>();
+
+            return m_internal.m_replaced_materials[local_idx];
+        }
     }
 
     m_internal.m_replaced_materials_idx[idx] = shared_mat_count + idx;
-    if ((int)internal().m_shared->groups[idx].material_idx >= shared_mat_count)
+    const unsigned int orig_mat_idx = internal().m_shared->groups[idx].material_idx;
+    if (orig_mat_idx >= internal().m_shared->materials.size())
         return m_internal.m_replaced_materials[idx];
 
-    m_internal.m_replaced_materials[idx] = internal().m_shared->materials[internal().m_shared->groups[idx].material_idx];
+    m_internal.m_replaced_materials[idx] = internal().m_shared->materials[orig_mat_idx];
     return m_internal.m_replaced_materials[idx];
 }
 
 bool RoxMesh::setMaterial(int idx, const RoxMaterial& mat)
 {
-    if (idx < 0 || idx >= internal().getMaterialsCount())
+    if (idx < 0 || idx >= getGroupsCount())
         return false;
 
     modifyMaterial(idx) = mat;
@@ -645,7 +674,11 @@ void RoxMesh::setAnim(const RoxAnimationProxy& anim, int layer, bool lerp)
     if (!anim.isValid())
     {
         if (idx >= 0)
+        {
             m_internal.m_anims.erase(m_internal.m_anims.begin() + idx);
+            m_internal.m_need_update_skeleton = true;
+            m_internal.m_recalc_aabb = true;
+        }
 
         return;
     }
@@ -663,42 +696,44 @@ void RoxMesh::setAnim(const RoxAnimationProxy& anim, int layer, bool lerp)
     a.version = 0;
     a.lerp = lerp;
     a.bones_map.clear();
+    m_internal.m_need_update_skeleton = true;
+    m_internal.m_recalc_aabb = true;
 }
 
 void RoxMeshInternal::animSetTime(AppliedAnim& a, float t)
 {
-    if (!a.anim.isValid())
+    if (!a.anim.isValid() || a.anim->m_range_to <= a.anim->m_range_from || !std::isfinite(t))
     {
         a.time = 0.0f;
         return;
     }
 
     const unsigned int anim_len = a.anim->m_range_to - a.anim->m_range_from;
-    if (!anim_len)
+    const float anim_len_f = float(anim_len);
+    if (anim_len_f <= 0.0f)
     {
         a.time = 0.0f;
         return;
     }
 
-    a.time = t;
-
-    const float anim_len_f = float(anim_len);
     if (!a.anim->getLoop())
     {
-        if (a.time > anim_len_f)
+        if (t > anim_len_f)
             a.time = anim_len_f;
-
-        if (a.time < 0.0f)
+        else if (t < 0.0f)
             a.time = 0.0f;
+        else
+            a.time = t;
 
         return;
     }
 
-    while (a.time > anim_len_f)
-        a.time -= anim_len_f;
-
-    while (a.time < 0.0f)
-        a.time += anim_len_f;
+    float wrapped = std::fmod(t, anim_len_f);
+    if (wrapped < 0.0f)
+        wrapped += anim_len_f;
+    if (wrapped >= anim_len_f || !std::isfinite(wrapped))
+        wrapped = 0.0f;
+    a.time = wrapped;
 }
 
 void RoxMeshInternal::animUpdateMapping(AppliedAnim& a)
@@ -749,19 +784,28 @@ void RoxMeshInternal::updateAabbTransform() const
     else
     {
         const RoxRender::RoxSkeleton& sk = getSkeleton();
-        const RoxMath::Vector3 scale = RoxMath::Vector3::abs(m_transform.getScale());
-        const SharedMesh::AabbBoneExtend& first_ext = m_shared->aabb_bone_extends[0];
-        RoxMath::Vector3 pos = m_transform.transformVec(sk.getBonePos(first_ext.idx));
-        RoxMath::Vector3 aabb_min = pos - scale * first_ext.radius;
-        RoxMath::Vector3 aabb_max = pos + scale * first_ext.radius;
-        for (int i = 1, size = (int)m_shared->aabb_bone_extends.size(); i < size; ++i)
+        RoxMath::Vector3 aabb_min(FLT_MAX, FLT_MAX, FLT_MAX);
+        RoxMath::Vector3 aabb_max(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+        for (int i = 0, size = (int)m_shared->aabb_bone_extends.size(); i < size; ++i)
         {
             const SharedMesh::AabbBoneExtend& ext = m_shared->aabb_bone_extends[i];
-            pos = m_transform.transformVec(sk.getBonePos(ext.idx));
-            aabb_min = RoxMath::Vector3::min(aabb_min, pos - scale * ext.radius);
-            aabb_max = RoxMath::Vector3::max(aabb_max, pos + scale * ext.radius);
+            RoxMath::Aabb bone_aabb;
+            bone_aabb.origin = sk.getBonePos(ext.idx);
+            const float r = std::fabs(ext.radius);
+            bone_aabb.delta = RoxMath::Vector3(r, r, r);
+            const RoxMath::Aabb world_bone = m_transform.transformAabb(bone_aabb);
+            aabb_min = RoxMath::Vector3::min(aabb_min, world_bone.origin - world_bone.delta);
+            aabb_max = RoxMath::Vector3::max(aabb_max, world_bone.origin + world_bone.delta);
         }
         m_aabb = RoxMath::Aabb(aabb_min, aabb_max);
+
+        for (int i = 0; i < (int)m_groups.size(); ++i)
+        {
+            if (!m_groups[i].has_aabb)
+                continue;
+
+            m_groups[i].aabb = m_aabb;
+        }
     }
 
     m_recalc_aabb = false;
@@ -785,6 +829,8 @@ void RoxMesh::setAnimTime(unsigned int time, int layer)
         if (internal().m_anims[i].layer == layer)
         {
             m_internal.animSetTime(m_internal.m_anims[i], float(time));
+            m_internal.m_need_update_skeleton = true;
+            m_internal.m_recalc_aabb = true;
             return;
         }
     }
@@ -853,7 +899,8 @@ void RoxMesh::setBonePos(int bone_idx, const RoxMath::Vector3& pos, bool additiv
     RoxMeshInternal::BoneControl& b = m_internal.m_bone_controls[bone_idx];
     b.pos = pos;
     b.pos_ctrl = additive ? RoxMeshInternal::BONE_ADDITIVE : RoxMeshInternal::BONE_OVERRIDE;
-    internal().m_need_update_skeleton = true;
+    m_internal.m_need_update_skeleton = true;
+    m_internal.m_recalc_aabb = true;
 }
 
 void RoxMesh::setBoneRot(int bone_idx, const RoxMath::Quaternion& rot, bool additive)
@@ -864,7 +911,8 @@ void RoxMesh::setBoneRot(int bone_idx, const RoxMath::Quaternion& rot, bool addi
     RoxMeshInternal::BoneControl& b = m_internal.m_bone_controls[bone_idx];
     b.rot = rot;
     b.rot_ctrl = additive ? RoxMeshInternal::BONE_ADDITIVE : RoxMeshInternal::BONE_OVERRIDE;
-    internal().m_need_update_skeleton = true;
+    m_internal.m_need_update_skeleton = true;
+    m_internal.m_recalc_aabb = true;
 }
 
 void RoxMesh::update(unsigned int dt) { m_internal.update(dt); }
@@ -976,6 +1024,7 @@ void RoxMeshInternal::updateSkeleton() const
             }
         }
 
+        rot.normalize();
         m_skeleton.setBoneTransform(i, pos, rot);
     }
 
@@ -1093,7 +1142,7 @@ bool RoxMesh::raycast(const RoxMath::Ray& ray, RaycastHit& out_hit, bool precise
             if (g.count < 3)
                 continue;
 
-            if (g.aabb.delta.lengthSq() > 1.0e-6f)
+            if (isValidAabb(g.aabb))
             {
                 float group_t = 0.0f;
                 if (!local_ray.testIntersect(g.aabb, group_t, best_local_t))

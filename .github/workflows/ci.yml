@@ -31,8 +31,38 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libx11-dev
 
-      - name: Configure CMake
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+      - name: Configure CMake (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DROX_BUILD_TESTS=ON
+
+      - name: Configure CMake (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -DROX_BUILD_TESTS=ON
 
       - name: Build
         run: cmake --build build --config ${{ matrix.build_type }} --parallel
+
+      - name: Run Unit Tests
+        run: ctest --test-dir build --output-on-failure -C ${{ matrix.build_type }}
+
+  asan-ubsan:
+    name: Build & Test (ubuntu-24.04 / ASan+UBSan)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux X11 development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libx11-dev
+
+      - name: Configure CMake (ASan+UBSan)
+        run: cmake --preset asan-ubsan
+
+      - name: Build (ASan+UBSan)
+        run: cmake --build --preset asan-ubsan --parallel
+
+      - name: Run Unit Tests (ASan+UBSan)
+        run: ctest --preset asan-ubsan

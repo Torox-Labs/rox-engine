@@ -96,7 +96,7 @@
             "-A",
             "x64"
         ],
-        "cmake.generator": "Visual Studio 1 2022",
+        "cmake.generator": "Visual Studio 17 2022",
     },
     "macos":{
         "cmake.generator": "Xcode",

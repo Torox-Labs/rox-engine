@@ -23,10 +23,28 @@ namespace RoxRender
 	class RoxRenderObjects
 	{
 	public:
-		t& get(int idx) { return m_objects[idx].data; }
+		bool isValid(int idx) const
+		{
+			return idx >= 0 && idx < (int)m_objects.size() && !m_objects[idx].free;
+		}
+
+		int getCapacity() const { return (int)m_objects.size(); }
+
+		t& get(int idx)
+		{
+			if (!isValid(idx))
+			{
+				m_invalid = t();
+				return m_invalid;
+			}
+			return m_objects[idx].data;
+		}
 
 		void remove(int idx)
 		{
+			if (idx < 0 || idx >= (int)m_objects.size())
+				return;
+
 			if (!m_objects[idx].free)
 			{
 				m_objects[idx].free = true;
@@ -106,6 +124,7 @@ namespace RoxRender
 
 		std::vector<Object> m_objects;
 		std::list<int> m_free;
+		t m_invalid{};
 	};
 
 }

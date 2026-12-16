@@ -17,6 +17,8 @@
 #include "RoxStatistics.h"
 #include "RoxMemory/RoxTmpBuffers.h"
 
+#include <limits>
+
 using uint = unsigned int;
 
 namespace RoxRender
@@ -54,7 +56,8 @@ namespace RoxRender
 	{
 		IRoxRenderAPI::State& s = getAPIState();
 
-		if (offset + count > (s.index_buffer < 0 ? active_vert_count : active_ind_count))
+		const uint total = s.index_buffer < 0 ? active_vert_count : active_ind_count;
+		if (!count || offset > total || count > total - offset)
 			return;
 
 		s.primitive = el_type;
@@ -71,7 +74,9 @@ namespace RoxRender
 
 			const uint tri_count = (el_type == RoxVBO::TRIANGLES
 				                        ? count / 3
-				                        : (el_type == RoxVBO::TRIANGLE_STRIP ? count - 2 : 0)) * instances;
+				                        : (el_type == RoxVBO::TRIANGLE_STRIP
+					                           ? (count >= 2 ? count - 2 : 0)
+					                           : 0)) * instances;
 			if (getState().blend)
 				Statistics::get().transparent_poly_count += tri_count;
 			else
@@ -94,11 +99,12 @@ namespace RoxRender
 	void RoxVBO::transformFeedback(RoxVBO& target, uint src_offset, uint dst_offset, uint count, ELEMENT_TYPE type)
 	{
 		IRoxRenderAPI::TfState s;
+		(IRoxRenderAPI::RenderState&)s = (IRoxRenderAPI::RenderState&)getAPIState();
 
-		if (src_offset + count > (s.index_buffer < 0 ? active_vert_count : active_ind_count))
+		const uint total = s.index_buffer < 0 ? active_vert_count : active_ind_count;
+		if (!count || src_offset > total || count > total - src_offset)
 			return;
 
-		(IRoxRenderAPI::RenderState&)s = (IRoxRenderAPI::RenderState&)getAPIState();
 		s.vertex_buffer_out = target.m_verts;
 		s.primitive = type;
 		s.index_offset = src_offset;
@@ -112,9 +118,18 @@ namespace RoxRender
 	{
 		IRoxRenderAPI& api = getAPIInterface();
 
+		if (!vert_count || !vert_stride ||
+			vert_stride > static_cast<uint>(std::numeric_limits<int>::max()) ||
+			vert_count > static_cast<uint>(std::numeric_limits<int>::max()))
+		{
+			if (m_verts >= 0)
+				releaseVerts();
+			return false;
+		}
+
 		if (m_verts >= 0)
 		{
-			if (vert_stride == m_stride && vert_count == m_vert_count)
+			if (vert_stride == static_cast<uint>(m_stride) && vert_count == static_cast<uint>(m_vert_count))
 			{
 				api.updateVertexBuffer(m_verts, data);
 				return true;
@@ -123,15 +138,12 @@ namespace RoxRender
 			releaseVerts();
 		}
 
-		if (!vert_count || !vert_stride)
-			return false;
-
-		m_verts = api.createVertexBuffer(data, vert_stride, vert_count);
+		m_verts = api.createVertexBuffer(data, vert_stride, vert_count, usage);
 		if (m_verts < 0)
 			return false;
 
-		m_vert_count = vert_count;
-		m_stride = vert_stride;
+		m_vert_count = static_cast<int>(vert_count);
+		m_stride = static_cast<int>(vert_stride);
 		getAPIInterface().setVertexLayout(m_verts, m_layout);
 		return true;
 	}
@@ -143,11 +155,14 @@ namespace RoxRender
 		if (m_indices >= 0)
 			releaseIndices();
 
+		if (!indices_count || indices_count > static_cast<uint>(std::numeric_limits<int>::max()))
+			return false;
+
 		m_indices = api.createIndexBuffer(data, size, indices_count, usage);
 		if (m_indices < 0)
 			return false;
 
-		m_ind_count = indices_count;
+		m_ind_count = static_cast<int>(indices_count);
 		m_ind_size = size;
 		return true;
 	}
@@ -209,14 +224,22 @@ namespace RoxRender
 
 	bool RoxVBO::getVertexData(RoxMemory::RoxTmpBufferRef& data) const
 	{
-		if (m_verts < 0)
+		if (m_verts < 0 || m_stride <= 0 || m_vert_count <= 0)
 		{
 			data.free();
 			return false;
 		}
 
-		data.allocate(m_stride * m_vert_count);
-		if (!getAPIInterface().getVertexData(m_verts, data.getData()))
+		const size_t stride = static_cast<size_t>(m_stride);
+		const size_t count = static_cast<size_t>(m_vert_count);
+		if (stride > std::numeric_limits<size_t>::max() / count)
+		{
+			data.free();
+			return false;
+		}
+
+		data.allocate(stride * count);
+		if (!data.getData() || !getAPIInterface().getVertexData(m_verts, data.getData()))
 		{
 			data.free();
 			return false;
@@ -227,14 +250,22 @@ namespace RoxRender
 
 	bool RoxVBO::getIndexData(RoxMemory::RoxTmpBufferRef& data) const
 	{
-		if (m_indices < 0)
+		if (m_indices < 0 || m_ind_count <= 0 || m_ind_size <= 0)
 		{
 			data.free();
 			return false;
 		}
 
-		data.allocate(m_ind_count * m_ind_size);
-		if (!getAPIInterface().getIndexData(m_indices, data.getData()))
+		const size_t count = static_cast<size_t>(m_ind_count);
+		const size_t ind_size = static_cast<size_t>(m_ind_size);
+		if (count > std::numeric_limits<size_t>::max() / ind_size)
+		{
+			data.free();
+			return false;
+		}
+
+		data.allocate(count * ind_size);
+		if (!data.getData() || !getAPIInterface().getIndexData(m_indices, data.getData()))
 		{
 			data.free();
 			return false;

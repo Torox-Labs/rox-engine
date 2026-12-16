@@ -157,7 +157,12 @@ public:
     int addPass(const char* pass_name) { return m_internal.addPass(pass_name); } //returns existing if already present
     int getPassesCount() const { return (int)m_internal.m_passes.size(); }
     int getPassIdx(const char* pass_name) const { return m_internal.getPassIdx(pass_name); }
-    const char* getPassName(int idx) const { return m_internal.m_passes[idx].m_name.c_str(); }
+    const char* getPassName(int idx) const
+    {
+        if (idx < 0 || idx >= (int)m_internal.m_passes.size())
+            return "";
+        return m_internal.m_passes[idx].m_name.c_str();
+    }
     Pass& getPass(const char* pass_name) { return m_internal.getPass(m_internal.getPassIdx(pass_name)); }
     const Pass& getPass(const char* pass_name) const { return m_internal.getPass(m_internal.getPassIdx(pass_name)); }
     Pass& getPass(int idx) { return m_internal.getPass(idx); }

@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <string>
 
-#include "invalid_object.h"
+#include "RoxInvalidObject.h"
 
 namespace RoxMemory
 {
@@ -69,28 +69,30 @@ public:
     // returns invalid key on bad idx
     key_t getKeyForIdx(size_t idx) const
     {
-        if(idx>=m_objects.size())
-            return invalid_object<key_t>();
+        if(idx>=m_objects.size() || idx>=m_indices.size())
+            return invalidObject<key_t>();
 
         typename objects_list::const_iterator object_iter=m_indices[idx];
         typename keys_map::const_iterator key_iter=m_keys.begin();
-        while(key_iter->second!=object_iter)
+        while(key_iter!=m_keys.end() && key_iter->second!=object_iter)
             ++key_iter;
+        if(key_iter==m_keys.end())
+            return invalidObject<key_t>();
         return key_iter->first;
     }
 
     object_t &getByIdx(size_t idx)
     {
-        if(idx>=m_objects.size())
-            return invalid_object<object_t>();
+        if(idx>=m_objects.size() || idx>=m_indices.size())
+            return invalidObject<object_t>();
 
         return *(m_indices[idx]);
     }
 
     const object_t &getByIdx(size_t idx) const
     {
-        if(idx >= m_objects.size())
-            return invalid_object<object_t>();
+        if(idx>=m_objects.size() || idx>=m_indices.size())
+            return invalidObject<object_t>();
 
         return *(m_indices[idx]);
     }
@@ -99,7 +101,7 @@ public:
     {
         typename keys_map::iterator iter=m_keys.find(k);
         if(iter==m_keys.end())
-            return invalid_object<object_t>();
+            return invalidObject<object_t>();
 
         return *(iter->second);
     }
@@ -108,7 +110,7 @@ public:
     {
         typename keys_map::const_iterator iter=m_keys.find(k);
         if(iter==m_keys.end())
-            return invalid_object<object_t>();
+            return invalidObject<object_t>();
 
         return *(iter->second);
     }
@@ -122,7 +124,7 @@ public:
 
     bool eraseByIdx(size_t idx)
     {
-        if(idx>=m_objects.size())
+        if(idx>=m_objects.size() || idx>=m_indices.size())
             return false;
 
         key_t k=getKeyForIdx(idx);
@@ -159,6 +161,9 @@ public:
 
     RoxIndexedMap &operator=(const RoxIndexedMap &m)
     {
+        if(this==&m)
+            return *this;
+
         m_objects=m.m_objects;
 
         m_keys.clear();

@@ -460,8 +460,13 @@ bool RoxShader::build(const char* code_text)
     data.copyFrom(code_text, data.getSize());
     const bool result = loadRoxShader(s, data, "");
     data.free();
+    if (!result)
+    {
+        s.release();
+        return false;
+    }
     create(s);
-    return result;
+    return true;
 }
 
 void RoxShaderInternal::set() const

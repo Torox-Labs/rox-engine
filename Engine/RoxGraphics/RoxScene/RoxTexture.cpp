@@ -483,6 +483,8 @@ bool RoxTexture::crop(uint x, uint y, uint width, uint height)
         }
 
         RoxMemory::RoxTmpBufferScoped buf(getData());
+        if (!buf.getData())
+            return false;
         RoxRender::bitmapCrop((unsigned char*)buf.getData(), getWidth(), getHeight(), x, y, width, height, channels);
         return build(buf.getData(), width, height, getFormat());
     }
@@ -593,7 +595,7 @@ bool RoxTexture::updateRegion(const void* data, uint x, uint y, uint width, uint
     if (m_internal.m_shared.getRefCount() == 1 && !m_internal.m_shared.getName()) //was created and unique
     {
         ref = RoxTextureInternal::SharedResources::modify(m_internal.m_shared);
-        return ref->tex.updateRegion(data, x, y, width, height);
+        return ref->tex.updateRegion(data, x, y, width, height, mip);
     }
 
     if (!m_internal.m_shared.isValid())

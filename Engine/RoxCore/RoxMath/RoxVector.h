@@ -121,7 +121,7 @@ namespace RoxMath
 			return v - n * (d + d);
 		}
 
-		static AngleRad angle(const Vector2& a, const Vector2& b) { return acos(dot(normalize(a), normalize(b))); }
+		static AngleRad angle(const Vector2& a, const Vector2& b) { return acos(RoxMath::clamp(dot(normalize(a), normalize(b)), -1.0f, 1.0f)); }
 
 		static Vector2 rotate(const Vector2& v, AngleRad a)
 		{
@@ -299,7 +299,7 @@ namespace RoxMath
 			return v - n * (d + d);
 		}
 
-		static AngleRad angle(const Vector3& a, const Vector3& b) { return acos(dot(normalize(a), normalize(b))); }
+		static AngleRad angle(const Vector3& a, const Vector3& b) { return acos(RoxMath::clamp(dot(normalize(a), normalize(b)), -1.0f, 1.0f)); }
 
 		static const Vector3& forward()
 		{
@@ -410,7 +410,7 @@ namespace RoxMath
 			x -= v.x;
 			y -= v.y;
 			z -= v.z;
-			w += v.w;
+			w -= v.w;
 			return *this;
 		}
 

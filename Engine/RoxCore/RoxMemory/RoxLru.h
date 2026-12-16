@@ -20,6 +20,9 @@ protected:
 public:
     t &access(const char *name)
     {
+        if constexpr (count==0)
+            return invalidObject<t>();
+
         if(!name)
             return invalidObject<t>();
 
@@ -30,7 +33,7 @@ public:
 			return it->second->second;
 		}
 
-		if(m_list.size()>=count)
+		if(m_list.size()>=count && !m_list.empty())
         {
             typename list::iterator last=m_list.end();
 			last--;
@@ -67,7 +70,7 @@ public:
     void clear()
     {
         for(typename list::iterator it=m_list.begin();it!=m_list.end();++it)
-            on_free(it->first.c_str(),it->second);
+            onFree(it->first.c_str(),it->second);
         m_list.clear();
         m_map.clear();
     }

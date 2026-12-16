@@ -4,9 +4,6 @@ set(SOURCE_SUBDIRS
     RoxScene
 )
 
-# ====== Collect Source Files ======
-set(SRC_FILES)
-
 foreach(subdir IN LISTS SOURCE_SUBDIRS)
     # Add the subdirectory
     add_subdirectory(${subdir})
@@ -23,7 +20,3 @@ target_link_libraries(${PROJECT_NAME}
     RoxScene
     # External Libraries
 )
-
-# ====== Organize Sources in IDE ======
-# (Optional) You can remove or adjust this if not used
-source_group(TREE ${CMAKE_SOURCE_DIR} PREFIX "Graphics" FILES ${SRC_FILES})

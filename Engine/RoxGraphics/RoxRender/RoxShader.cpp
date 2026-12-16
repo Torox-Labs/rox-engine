@@ -17,6 +17,8 @@
 #include "RoxRender.h"
 #include "IRoxRenderAPI.h"
 
+#include <limits>
+
 
 namespace RoxRender
 {
@@ -104,70 +106,86 @@ namespace RoxRender
 
 	void RoxShader::setUniform(int i, float f0, float f1, float f2, float f3) const
 	{
-		if (i < 0 || i >= (int)m_uniforms.size())
+		if (m_buf < 0 || i < 0 || i >= (int)m_uniforms.size())
 			return;
 
+		unsigned int count = 0;
+		switch (m_uniforms[i].type)
+		{
+		case UNIFORM_FLOAT: count = 1; break;
+		case UNIFORM_VEC2: count = 2; break;
+		case UNIFORM_VEC3: count = 3; break;
+		case UNIFORM_VEC4: count = 4; break;
+		default: return;
+		}
+
 		const float f[] = {f0, f1, f2, f3};
-		getAPIInterface().setUniform(m_shdr, i, f, 4);
+		getAPIInterface().setUniform(m_buf, i, f, count);
 	}
 
 	void RoxShader::setUniform3Array(int i, const float* f, unsigned int count) const
 	{
-		if (!f || i < 0 || i >= (int)m_uniforms.size())
+		if (!f || m_buf < 0 || i < 0 || i >= (int)m_uniforms.size())
 			return;
 
 		const Uniform& u = m_uniforms[i];
-		if (count >= u.array_size)
-			count = u.array_size;
-
-		if (!count)
+		if (u.type != UNIFORM_VEC3)
 			return;
 
-		getAPIInterface().setUniform(m_shdr, i, f, count * 3);
+		if (count > u.array_size)
+			count = u.array_size;
+
+		if (!count || count > std::numeric_limits<unsigned int>::max() / 3u)
+			return;
+
+		getAPIInterface().setUniform(m_buf, i, f, count * 3u);
 	}
 
 	void RoxShader::setUniform4Array(int i, const float* f, unsigned int count) const
 	{
-		if (!f || i < 0 || i >= (int)m_uniforms.size())
-			return;
-
-		if (!count)
+		if (!f || m_buf < 0 || i < 0 || i >= (int)m_uniforms.size() || !count)
 			return;
 
 		const Uniform& u = m_uniforms[i];
-		if (u.type < UNIFORM_MAT4)
+		if (u.type == UNIFORM_VEC4)
 		{
-			if (count >= u.array_size)
+			if (count > u.array_size)
 				count = u.array_size;
 
-			getAPIInterface().setUniform(m_shdr, i, f, count * 4);
+			if (!count || count > std::numeric_limits<unsigned int>::max() / 4u)
+				return;
+
+			getAPIInterface().setUniform(m_buf, i, f, count * 4u);
 		}
 		else if (u.type == UNIFORM_MAT4)
 		{
-			count /= 4;
-			if (count >= u.array_size)
+			count /= 4u;
+			if (count > u.array_size)
 				count = u.array_size;
 
-			getAPIInterface().setUniform(m_shdr, i, f, count * 16);
+			if (!count || count > std::numeric_limits<unsigned int>::max() / 16u)
+				return;
+
+			getAPIInterface().setUniform(m_buf, i, f, count * 16u);
 		}
 	}
 
 	void RoxShader::setUniform16Array(int i, const float* f, unsigned int count) const
 	{
-		if (!f || i < 0 || i >= (int)m_uniforms.size())
+		if (!f || m_buf < 0 || i < 0 || i >= (int)m_uniforms.size())
 			return;
 
 		const Uniform& u = m_uniforms[i];
 		if (u.type != UNIFORM_MAT4)
 			return;
 
-		if (count >= u.array_size)
+		if (count > u.array_size)
 			count = u.array_size;
 
-		if (!count)
+		if (!count || count > std::numeric_limits<unsigned int>::max() / 16u)
 			return;
 
-		getAPIInterface().setUniform(m_shdr, i, f, count * 16);
+		getAPIInterface().setUniform(m_buf, i, f, count * 16u);
 	}
 
 	int RoxShader::getUniformsCount() const { return (int)m_uniforms.size(); }
@@ -201,12 +219,19 @@ namespace RoxRender
 		release();
 		m_shdr = getAPIInterface().setProgramBinaryShader(vertex_code, fragment_code, compiled_shader);
 		if (m_shdr < 0)
-				return false;
+			return false;
+
+		m_buf = getAPIInterface().createUniformBuffer(m_shdr);
+		m_uniforms.resize(getAPIInterface().getUniformsCount(m_shdr));
+		for (int i = 0; i < (int)m_uniforms.size(); ++i)
+			m_uniforms[i] = getAPIInterface().getUniform(m_shdr, i);
 		return true;
 	}
 
 	bool RoxShader::getProgramBinaryShader(RoxCompiledShader& compiled_shader) const
 	{
+		if (m_shdr < 0)
+			return false;
 
 		return getAPIInterface().getProgramBinaryShader(m_shdr, compiled_shader);
 	}
