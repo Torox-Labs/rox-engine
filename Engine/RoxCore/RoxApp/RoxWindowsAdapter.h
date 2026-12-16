@@ -26,6 +26,7 @@ namespace RoxApp
     {
     public:
         RoxWindowsAdapter();
+        ~RoxWindowsAdapter() override;
 
         static RoxWindowsAdapter& getInstance();
 
@@ -40,6 +41,10 @@ namespace RoxApp
     private:
         bool hasWGLExtension(const char* extension);
         std::wstring stringToWString(const std::string& str);
+        void cleanupWindowResources();
+#ifndef DIRECTX11
+        void enableVSync();
+#endif
         
     private:
         // Member variables
@@ -54,6 +59,7 @@ namespace RoxApp
 #endif
         std::string m_title;
         unsigned long m_time;
+        bool m_classRegistered;
         static bool m_suspended;
 
         // Private helper functions
