@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <vector>
 
 namespace RoxMemory
@@ -13,47 +17,93 @@ class RoxTileMap
 public:
     index get(int x,int y) const
     {
-        x-=m_x,y-=m_y;
-        if(x<0 || y<0 || x>=m_w || y>=m_h)
+        const int64_t lx=static_cast<int64_t>(x)-m_x;
+        const int64_t ly=static_cast<int64_t>(y)-m_y;
+        if(lx<0 || ly<0 || lx>=m_w || ly>=m_h)
             return index(invalid);
 
-        return m_tiles[y*m_w+x];
+        const size_t idx=static_cast<size_t>(ly)*static_cast<size_t>(m_w)+static_cast<size_t>(lx);
+        if(idx>=m_tiles.size())
+            return index(invalid);
+
+        return m_tiles[idx];
     }
 
     void set(index i,int x,int y)
     {
-        if(x<m_x || y<m_y || x>=m_x+m_w || y>=m_y+m_h)
+        const int64_t lx0=static_cast<int64_t>(x)-m_x;
+        const int64_t ly0=static_cast<int64_t>(y)-m_y;
+        if(lx0<0 || ly0<0 || lx0>=m_w || ly0>=m_h)
         {
             const int new_x=x<m_x?x:m_x;
             const int new_y=y<m_y?y:m_y;
 
-            int new_w=x-new_x+1;
-            if(new_w<m_w+m_x-new_x)
-                new_w=m_w+m_x-new_x;
+            const int64_t max_x=static_cast<int64_t>(m_x)+m_w;
+            const int64_t max_y=static_cast<int64_t>(m_y)+m_h;
 
-            int new_h=y-new_y+1;
-            if(new_h<m_h+m_y-new_y)
-                new_h=m_h+m_y-new_y;
+            int64_t new_w64=static_cast<int64_t>(x)-new_x+1;
+            if(new_w64<max_x-new_x)
+                new_w64=max_x-new_x;
 
-            resize(new_x,new_y,new_w,new_h);
+            int64_t new_h64=static_cast<int64_t>(y)-new_y+1;
+            if(new_h64<max_y-new_y)
+                new_h64=max_y-new_y;
+
+            if(new_w64<=0 || new_h64<=0 ||
+               new_w64>std::numeric_limits<int>::max() ||
+               new_h64>std::numeric_limits<int>::max())
+                return;
+
+            resize(new_x,new_y,static_cast<int>(new_w64),static_cast<int>(new_h64));
         }
 
-        x-=m_x,y-=m_y;
-        m_tiles[y*m_w+x]=i;
+        const int64_t lx=static_cast<int64_t>(x)-m_x;
+        const int64_t ly=static_cast<int64_t>(y)-m_y;
+        if(lx<0 || ly<0 || lx>=m_w || ly>=m_h)
+            return;
+
+        const size_t idx=static_cast<size_t>(ly)*static_cast<size_t>(m_w)+static_cast<size_t>(lx);
+        if(idx<m_tiles.size())
+            m_tiles[idx]=i;
     }
 
     void set(int x,int y,int w,int h,const index *indices)
     {
-        if(!indices)
+        if(!indices || w<0 || h<0)
+            return;
+
+        const size_t uw=static_cast<size_t>(w);
+        const size_t uh=static_cast<size_t>(h);
+        if(uw>0 && uh>std::numeric_limits<size_t>::max()/uw)
+            return;
+
+        const size_t count=uw*uh;
+        if(count>std::numeric_limits<size_t>::max()/sizeof(index) || count>m_tiles.max_size())
             return;
 
         resize(x,y,w,h);
-        memcpy(m_tiles.data(),indices,w*h*sizeof(index));
+        if(m_w!=w || m_h!=h || m_tiles.size()!=count)
+            return;
+
+        if(count>0)
+            std::memcpy(m_tiles.data(),indices,count*sizeof(index));
     }
 
     void resize(int x,int y,int w,int h)
     {
+        if(w<0 || h<0)
+            return;
+
         if(x==m_x && y==m_y && w==m_w && m_h==h)
+            return;
+
+        const size_t uw=static_cast<size_t>(w);
+        const size_t uh=static_cast<size_t>(h);
+        if(uw>0 && uh>std::numeric_limits<size_t>::max()/uw)
+            return;
+
+        const size_t count=uw*uh;
+        if(count>std::numeric_limits<size_t>::max()/sizeof(index) || count>m_tiles.max_size())
             return;
 
         if(!m_tiles.empty())
@@ -62,24 +112,25 @@ public:
             std::vector<index> old_tiles=m_tiles;
 
             m_tiles.clear();
-            m_tiles.resize(w*h,index(invalid));
+            m_tiles.resize(count,index(invalid));
 
-            int y0=0,y1=m_y-y;
+            int64_t y0=0,y1=static_cast<int64_t>(m_y)-y;
             if(y1<0)
                 y0-=y1,y1=0;
 
             for(;y0<m_h && y1<h;++y0,++y1)
             {
-                int x0=0,x1=m_x-x;
+                int64_t x0=0,x1=static_cast<int64_t>(m_x)-x;
                 if(x1<0)
                     x0-=x1,x1=0;
 
                 for(;x0<m_w && x1<w;++x0,++x1)
-                    m_tiles[w*y1+x1]=old_tiles[m_w*y0+x0];
+                    m_tiles[uw*static_cast<size_t>(y1)+static_cast<size_t>(x1)]=
+                        old_tiles[static_cast<size_t>(m_w)*static_cast<size_t>(y0)+static_cast<size_t>(x0)];
             }
         }
         else
-            m_tiles.resize(w*h,index(invalid));
+            m_tiles.resize(count,index(invalid));
 
         m_x=x,m_y=y;
         m_w=w,m_h=h;
@@ -95,7 +146,7 @@ public:
     const index *getTiles() const { return m_tiles.data(); }
 
 public:
-    RoxTileMap(): m_x(0),m_y(0),m_w(0),m_h(0) {}
+    RoxTileMap(): m_x(0),m_y(0),m_h(0),m_w(0) {}
 
 private:
     int m_x,m_y,m_h,m_w;
