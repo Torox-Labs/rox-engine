@@ -79,8 +79,12 @@ struct AngleRad: public Angle<AngleRad>
 
     static bool is_between(AngleRad angle,AngleRad from,AngleRad to)
     {
+        angle=normalize(angle);
+        from=normalize(from);
+        to=normalize(to);
+
         const AngleRad diff=normalize(to-from);
-        if(diff>=Constants::pi)
+        if(diff.value<0.0f && diff.value>-Constants::pi+1.0e-5f)
             std::swap(from,to);
 
         if(from<=to)
@@ -113,8 +117,12 @@ struct AngleDeg: public Angle<AngleDeg>
 
     static bool is_between(AngleDeg angle,AngleDeg from,AngleDeg to)
     {
+        angle=normalize(angle);
+        from=normalize(from);
+        to=normalize(to);
+
         const AngleDeg diff=normalize(to-from);
-        if(diff>=180.0f)
+        if(diff.value<0.0f && diff.value>-180.0f+1.0e-4f)
             std::swap(from,to);
 
         if(from<=to)

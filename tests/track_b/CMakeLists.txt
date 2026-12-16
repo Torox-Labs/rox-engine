@@ -1,5 +1,11 @@
-foreach(_sub_dir IN ITEMS b1 b2 b3)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_sub_dir}/CMakeLists.txt")
-        add_subdirectory("${_sub_dir}")
-    endif()
-endforeach()
+rox_add_unit_test(rox_track_b_parser_tests
+    test_b1_math_expr_parser.cpp
+)
+
+rox_add_unit_test(rox_track_b_math_tests
+    test_b2_math.cpp
+)
+
+rox_add_unit_test(rox_track_b_scene_tests
+    test_b3_scene_mesh_camera.cpp
+)

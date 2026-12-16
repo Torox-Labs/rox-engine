@@ -26,7 +26,7 @@ struct Aabb
     Vector3 delta;
 
 public:
-    float sqDist(const Vector3 &p) const { return (Vector3::abs(origin-p)-delta).lengthSq(); }
+    float sqDist(const Vector3 &p) const { return Vector3::max(Vector3::abs(origin-p)-delta, Vector3::zero()).lengthSq(); }
     bool testIntersect(const Vector3 &p) const;
     bool testIntersect(const Aabb &box) const;
 

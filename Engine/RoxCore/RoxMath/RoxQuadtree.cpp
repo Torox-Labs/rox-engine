@@ -21,8 +21,10 @@ Quadtree::quad::quad(const Aabb &box)
 {
     x=int(floorf(box.origin.x-box.delta.x));
     z=int(floorf(box.origin.z-box.delta.z));
-    size_x=int(ceilf(box.delta.x+box.delta.x));
-    size_z=int(ceilf(box.delta.z+box.delta.z));
+    const int max_x=int(ceilf(box.origin.x+box.delta.x));
+    const int max_z=int(ceilf(box.origin.z+box.delta.z));
+    size_x=max_x-x;
+    size_z=max_z-z;
 }
 
 int Quadtree::addObject(const quad &obj,int obj_idx,float min_y,float max_y,const quad &leaf,int leaf_idx,int level)
@@ -259,8 +261,8 @@ template<typename o> struct getter_quad: public getter_xz<o>
 
     bool checkAabb(const Aabb &b) const
     {
-        return max(getter_xz<o>::x,int(b.origin.x-b.delta.x)) <= min(xr,int(b.origin.x+b.delta.x)) &&
-               max(getter_xz<o>::z,int(b.origin.z-b.delta.z)) <= min(zr,int(b.origin.z+b.delta.z));
+        return max(getter_xz<o>::x,int(floorf(b.origin.x-b.delta.x))) <= min(xr,int(floorf(b.origin.x+b.delta.x))) &&
+               max(getter_xz<o>::z,int(floorf(b.origin.z-b.delta.z))) <= min(zr,int(floorf(b.origin.z+b.delta.z)));
     }
 
     static int min(int a,int b) { return a<b?a:b; }
@@ -280,7 +282,7 @@ bool Quadtree::getObjects(int x,int z,int size_x,int size_z,std::vector<int> &re
 template<typename o> struct GetterVector3: public getter_xz<o>
 {
     const Vector3 &v;
-    GetterVector3(const o &objs,const Vector3 &v): getter_xz<o>(objs,(int)v.x,(int)v.z),v(v) {}
+    GetterVector3(const o &objs,const Vector3 &v): getter_xz<o>(objs,int(floorf(v.x)),int(floorf(v.z))),v(v) {}
     template <typename t> bool checkHeight(const t &leaf) const { return v.y>=leaf.min_y && v.y<=leaf.max_y; }
     bool checkAabb(const Aabb &b) const { return b.testIntersect(v); }
 };
@@ -299,8 +301,12 @@ template<typename o> struct getter_Aabb: public getter_quad<o>
 {
     const Aabb &bbox;
     float min_y,max_y;
-    getter_Aabb(const o &objs,const Aabb &b): getter_quad<o>(objs,int(b.origin.x-b.delta.x),int(b.origin.z-b.delta.z),
-                                                             int(b.delta.x)*2,int(b.delta.z)*2), bbox(b)
+    getter_Aabb(const o &objs,const Aabb &b): getter_quad<o>(objs,
+                                                             int(floorf(b.origin.x-b.delta.x)),
+                                                             int(floorf(b.origin.z-b.delta.z)),
+                                                             int(ceilf(b.origin.x+b.delta.x))-int(floorf(b.origin.x-b.delta.x)),
+                                                             int(ceilf(b.origin.z+b.delta.z))-int(floorf(b.origin.z-b.delta.z))),
+                                               bbox(b)
     {
         min_y=b.origin.y-b.delta.y;
         max_y=b.origin.y+b.delta.y;

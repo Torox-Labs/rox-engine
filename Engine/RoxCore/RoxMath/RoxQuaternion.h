@@ -53,7 +53,7 @@ struct Quaternion
 
     Quaternion &normalize();
 
-    Quaternion &invert() { v= -v; return *this; }
+    Quaternion &invert();
 
     Quaternion &applyWeight(float weight);
 

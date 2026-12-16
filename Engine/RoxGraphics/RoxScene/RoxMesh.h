@@ -24,6 +24,7 @@
 #include "RoxMath/RoxRay.h"
 #include "RoxTransform.h"
 #include <cfloat>
+#include <utility>
 
 namespace RoxScene
 {
@@ -77,6 +78,13 @@ struct SharedMesh
     };
     std::vector<MiscInfo> misc;
 
+    struct AdditionalData
+    {
+        virtual const char* type() { return 0; }
+        virtual AdditionalData* clone() const { return 0; }
+        virtual ~AdditionalData() {}
+    };
+
     bool release()
     {
         aabb = RoxMath::Aabb();
@@ -97,11 +105,80 @@ struct SharedMesh
 
     SharedMesh() : add_data(0) {}
 
-    struct AdditionalData
+    ~SharedMesh()
     {
-        virtual const char* type() { return 0; }
-        virtual ~AdditionalData() {}
-    };
+        delete add_data;
+        add_data = 0;
+    }
+
+    SharedMesh(const SharedMesh& other)
+        : vbo(other.vbo)
+        , aabb(other.aabb)
+        , aabb_bone_extends(other.aabb_bone_extends)
+        , groups(other.groups)
+        , materials(other.materials)
+        , skeleton(other.skeleton)
+        , collision_positions(other.collision_positions)
+        , collision_indices(other.collision_indices)
+        , misc(other.misc)
+        , add_data(other.add_data ? other.add_data->clone() : 0)
+    {
+    }
+
+    SharedMesh& operator=(const SharedMesh& other)
+    {
+        if (this == &other)
+            return *this;
+
+        AdditionalData* cloned = other.add_data ? other.add_data->clone() : 0;
+        vbo = other.vbo;
+        aabb = other.aabb;
+        aabb_bone_extends = other.aabb_bone_extends;
+        groups = other.groups;
+        materials = other.materials;
+        skeleton = other.skeleton;
+        collision_positions = other.collision_positions;
+        collision_indices = other.collision_indices;
+        misc = other.misc;
+        delete add_data;
+        add_data = cloned;
+        return *this;
+    }
+
+    SharedMesh(SharedMesh&& other)
+        : vbo(std::move(other.vbo))
+        , aabb(std::move(other.aabb))
+        , aabb_bone_extends(std::move(other.aabb_bone_extends))
+        , groups(std::move(other.groups))
+        , materials(std::move(other.materials))
+        , skeleton(std::move(other.skeleton))
+        , collision_positions(std::move(other.collision_positions))
+        , collision_indices(std::move(other.collision_indices))
+        , misc(std::move(other.misc))
+        , add_data(other.add_data)
+    {
+        other.add_data = 0;
+    }
+
+    SharedMesh& operator=(SharedMesh&& other)
+    {
+        if (this == &other)
+            return *this;
+
+        delete add_data;
+        add_data = other.add_data;
+        other.add_data = 0;
+        vbo = std::move(other.vbo);
+        aabb = std::move(other.aabb);
+        aabb_bone_extends = std::move(other.aabb_bone_extends);
+        groups = std::move(other.groups);
+        materials = std::move(other.materials);
+        skeleton = std::move(other.skeleton);
+        collision_positions = std::move(other.collision_positions);
+        collision_indices = std::move(other.collision_indices);
+        misc = std::move(other.misc);
+        return *this;
+    }
 
     AdditionalData* add_data;
 };
