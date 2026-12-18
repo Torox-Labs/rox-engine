@@ -47,6 +47,8 @@ class BinData:
 
     def add_string(self, s):
         encoded = ("" if s is None else str(s)).encode("utf-8")
+        if len(encoded) > 0xFFFF:
+            raise ValueError(f"String exceeds uint16 length limit ({len(encoded)} bytes)")
         self.add_ushort(len(encoded))
         if encoded:
             self.data += encoded

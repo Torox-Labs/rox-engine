@@ -6,8 +6,8 @@
 # See the LICENSE file in the root directory for the full Rox-engine license terms.
 
 import struct
-from rox.bin_data import BinData
-from rox.rox_math import RoxVec3, RoxQuat
+from .bin_data import BinData
+from .rox_math import RoxVec3, RoxQuat
 
 RAN_SIGNATURE = b"rox anim"
 RAN_VERSION = 1
