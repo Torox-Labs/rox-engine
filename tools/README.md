@@ -20,7 +20,8 @@ This directory contains command-line utilities, DCC exporter plugins, and defaul
   python3 tools/convert_nms_to_rms.py legacy.nms output.rms
   python3 tools/convert_nms_to_rms.py legacy.nan output.ran
   ```
-- `blender_rms_exporter/` — Blender 4.2+ / 5.x export add-on / extension (includes `blender_manifest.toml`) for `.rms` meshes. Copy `blender_rms_exporter/` and `rox/` into your Blender scripts/addons directory (or package them as an extension) and enable **Rox-Engine Mesh Exporter (.rms)**.
+- `blender_rms_exporter/` — Self-contained Blender 4.2+ / 5.x extension (includes `blender_manifest.toml` and bundled `rox/` subpackage) for `.rms` meshes/skeletons/materials and `.ran` animations. Run `python3 tools/package_blender_extension.py` to build `tools/dist/blender_rms_exporter-1.1.0.zip` (or zip `blender_rms_exporter/` directly) and install via **Edit > Preferences > Get Extensions > Install from Disk...**.
+- `package_blender_extension.py` — Syncs `tools/rox/` into `tools/blender_rms_exporter/rox/`, validates `blender_manifest.toml`, and builds the installable Blender extension `.zip` (`--check-sync` to verify sync without writing).
 - `maya_rms_exporter.py` & `maya_ran_exporter.py` — Autodesk Maya 2024–2026 (Python 3 + Maya API 2.0) exporters for `.rms` meshes and `.ran` animations. Place alongside `rox/` in Maya's `scripts` folder and run `import maya_rms_exporter; maya_rms_exporter.export()` (or `maya_ran_exporter.export()`).
 - `shader_compiler.cpp` — Offline shader transpiler (`glsl2hlsl`, `glsl2glsl3`, `glsl2metal`) and Windows D3D shader cache generator (`hlsl`, `hlsl2asm`, `gencache` for `.rsh` files).
 - `default.rsh`, `default.txt`, `obj.rsh`, `obj.txt` — Starter shader and material definitions referenced by the exporters.

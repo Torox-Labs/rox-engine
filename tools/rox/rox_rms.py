@@ -6,8 +6,8 @@
 # See the LICENSE file in the root directory for the full Rox-engine license terms.
 
 import struct
-from rox.bin_data import BinData
-from rox.rox_math import RoxVec3, RoxQuat
+from .bin_data import BinData
+from .rox_math import RoxVec3, RoxQuat
 
 RMS_SIGNATURE = b"rox mesh"
 RMS_LATEST_VERSION = 2
@@ -166,22 +166,36 @@ class RmsMesh:
         if self.indices or self.vcount == 0:
             return
 
+        if len(self.verts_data) % self.vcount != 0:
+            raise ValueError(
+                f"Vertex data length ({len(self.verts_data)}) is not divisible by vertex count ({self.vcount})"
+            )
+
         vstride = len(self.verts_data) // self.vcount
+        if self.vert_attr:
+            expected_stride = sum(a.dimension for a in self.vert_attr)
+            if vstride != expected_stride:
+                raise ValueError(
+                    f"Vertex stride ({vstride}) does not match attribute layout stride ({expected_stride})"
+                )
+
         new_verts = []
         new_vcount = 0
         vdict = {}
+        packer = struct.Struct(f"<{vstride}f")
 
         for i in range(self.vcount):
             off = i * vstride
             v = self.verts_data[off : off + vstride]
-            vt = tuple(v)
-            found = vdict.get(vt)
+            # Normalize -0.0 to +0.0 and quantize to float32 so dedup matches serialized output
+            key = packer.pack(*(0.0 if x == 0.0 else float(x) for x in v))
+            found = vdict.get(key)
             if found is not None:
                 self.indices.append(found)
                 continue
 
             self.indices.append(new_vcount)
-            vdict[vt] = new_vcount
+            vdict[key] = new_vcount
             new_verts.extend(v)
             new_vcount += 1
 
@@ -259,6 +273,17 @@ class RmsMesh:
 
         # ---------------- mesh data -----------------
         if self.vcount > 0:
+            if len(self.verts_data) % self.vcount != 0:
+                raise ValueError(
+                    f"Vertex data length ({len(self.verts_data)}) is not divisible by vertex count ({self.vcount})"
+                )
+            if self.vert_attr:
+                vstride = len(self.verts_data) // self.vcount
+                expected_stride = sum(a.dimension for a in self.vert_attr)
+                if vstride != expected_stride:
+                    raise ValueError(
+                        f"Vertex stride ({vstride}) does not match attribute layout stride ({expected_stride})"
+                    )
             buf = BinData()
 
             aabb_min, aabb_max = (
