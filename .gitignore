@@ -24,6 +24,7 @@ Debug/
 .vs/
 androidBuild/
 iosBuild/
+tools/dist/
 
 .DS_Store
 
