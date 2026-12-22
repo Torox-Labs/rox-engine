@@ -19,12 +19,21 @@ from .rox.rox_rms import (
     RmsMesh,
 )
 from .rox_utils import (
-    clean_texture_filename,
     find_armature_for_mesh,
+    join_resource_path,
     matrix_to_rox_pos_rot,
     normalize_vec3,
+    sanitize_filename,
     to_rox_dir,
     to_rox_pos,
+)
+from .rsh_exporter import (
+    MaterialShaderSpec,
+    export_material_textures,
+    extract_material_shader_spec,
+    generate_material_txt,
+    generate_rsh_source,
+    resolve_texture_semantics,
 )
 
 
@@ -36,186 +45,15 @@ class ExportResult:
     group_count: int = 0
     material_count: int = 0
     joint_count: int = 0
+    shader_count: int = 0
+    material_txt_count: int = 0
+    texture_count: int = 0
+    shader_files: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
 
 
-_DEFAULT_SEMANTICS = {
-    "diffuse": "diffuse",
-    "bump": "bump",
-    "specular": "specular",
-    "roughness": "roughness",
-    "emissive": "emissive",
-    "alpha": "alpha",
-}
-
-_OBJ_SEMANTICS = {
-    "diffuse": "map_Kd",
-    "bump": "map_Bump",
-    "specular": "map_Ks",
-    "roughness": "map_Ns",
-    "emissive": "map_Ke",
-    "alpha": "map_d",
-}
-
 _SKIP_CUSTOM_PROP_PREFIXES = ("_",)
 _SKIP_CUSTOM_PROP_NAMES = frozenset({"cycles", "cycles_visibility", "rna_type"})
-
-
-def _resolve_texture_semantics(texture_semantics, material_file):
-    mode = (texture_semantics or "AUTO").upper()
-    if mode == "OBJ":
-        return _OBJ_SEMANTICS
-    if mode == "DIFFUSE":
-        return _DEFAULT_SEMANTICS
-    mat_base = os.path.basename(material_file or "").lower()
-    if mat_base in ("obj.txt", "cube.txt"):
-        return _OBJ_SEMANTICS
-    return _DEFAULT_SEMANTICS
-
-
-def _find_image_node_upstream(socket, visited=None):
-    """Walk upstream through shader nodes (Normal Map, Bump, Mix, etc.) to find a TEX_IMAGE node."""
-    if visited is None:
-        visited = set()
-    if socket is None or not getattr(socket, "is_linked", False):
-        return None
-
-    for link in socket.links:
-        node = link.from_node
-        if node in visited:
-            continue
-        visited.add(node)
-        if node.type == "TEX_IMAGE" and getattr(node, "image", None) is not None:
-            return node
-        for inp in node.inputs:
-            found = _find_image_node_upstream(inp, visited)
-            if found is not None:
-                return found
-    return None
-
-
-def _image_to_filename(image, texture_path_prefix=""):
-    raw = getattr(image, "filepath", "") or ""
-    if not raw:
-        # Packed or generated image without a saved disk path: fall back to image datablock name
-        raw = getattr(image, "name", "") or ""
-    return clean_texture_filename(raw, prefix=texture_path_prefix)
-
-
-def _extract_material_textures(blender_mat, semantic_map, texture_path_prefix=""):
-    """Extract deduplicated texture semantics from Blender 4.2+/5.x Principled BSDF or node trees."""
-    textures = []
-    if not blender_mat or not getattr(blender_mat, "use_nodes", True):
-        return textures
-    node_tree = getattr(blender_mat, "node_tree", None)
-    if node_tree is None:
-        return textures
-
-    used_semantics = set()
-
-    def add_tex(slot_key, image):
-        semantic = semantic_map[slot_key]
-        if semantic in used_semantics:
-            return
-        filename = _image_to_filename(image, texture_path_prefix=texture_path_prefix)
-        if filename:
-            used_semantics.add(semantic)
-            textures.append(RmsMesh.RmsParam(semantic, filename))
-
-    bsdf_socket_map = (
-        ("Base Color", "diffuse"),
-        ("Normal", "bump"),
-        ("Specular IOR Level", "specular"),
-        ("Specular", "specular"),
-        ("Roughness", "roughness"),
-        ("Emission Color", "emissive"),
-        ("Emission", "emissive"),
-        ("Alpha", "alpha"),
-    )
-
-    for node in node_tree.nodes:
-        if node.type == "BSDF_PRINCIPLED":
-            for socket_name, slot_key in bsdf_socket_map:
-                sock = node.inputs.get(socket_name)
-                if sock is None:
-                    continue
-                img_node = _find_image_node_upstream(sock)
-                if img_node is not None:
-                    add_tex(slot_key, img_node.image)
-
-    # Fallback: scan any TEX_IMAGE node if nothing was wired into Principled BSDF
-    if not textures:
-        for node in node_tree.nodes:
-            if node.type == "TEX_IMAGE" and getattr(node, "image", None) is not None:
-                add_tex("diffuse", node.image)
-                break
-
-    return textures
-
-
-def _read_socket_float(node, names, default=0.0):
-    for name in names:
-        sock = node.inputs.get(name)
-        if sock is not None and hasattr(sock, "default_value"):
-            val = sock.default_value
-            try:
-                return float(val)
-            except (TypeError, ValueError):
-                try:
-                    return float(val[0])
-                except (TypeError, IndexError, ValueError):
-                    pass
-    return default
-
-
-def _read_socket_color(node, names, default=(1.0, 1.0, 1.0, 1.0)):
-    for name in names:
-        sock = node.inputs.get(name)
-        if sock is not None and hasattr(sock, "default_value"):
-            val = sock.default_value
-            try:
-                items = [float(x) for x in val]
-                if len(items) >= 4:
-                    return tuple(items[:4])
-                if len(items) == 3:
-                    return (items[0], items[1], items[2], 1.0)
-            except (TypeError, ValueError):
-                pass
-    return default
-
-
-def _extract_bsdf_vec_params(blender_mat, has_diffuse_tex):
-    """Extract Kd/Ks/Ns/Ke/d/use_tex vector parameters from Principled BSDF."""
-    params = []
-    if not blender_mat or not getattr(blender_mat, "use_nodes", True):
-        return params
-    node_tree = getattr(blender_mat, "node_tree", None)
-    if node_tree is None:
-        return params
-
-    bsdf = None
-    for node in node_tree.nodes:
-        if node.type == "BSDF_PRINCIPLED":
-            bsdf = node
-            break
-    if bsdf is None:
-        return params
-
-    kd = _read_socket_color(bsdf, ("Base Color",), (0.8, 0.8, 0.8, 1.0))
-    spec = _read_socket_float(bsdf, ("Specular IOR Level", "Specular"), 0.5)
-    roughness = max(0.0, min(1.0, _read_socket_float(bsdf, ("Roughness",), 0.5)))
-    shininess = max(1.0, ((1.0 - roughness) ** 2) * 128.0)
-    em_color = _read_socket_color(bsdf, ("Emission Color", "Emission"), (0.0, 0.0, 0.0, 1.0))
-    em_strength = _read_socket_float(bsdf, ("Emission Strength",), 0.0)
-    alpha = _read_socket_float(bsdf, ("Alpha",), 1.0)
-
-    params.append(RmsMesh.RmsVecParam("Kd", kd[0], kd[1], kd[2], kd[3]))
-    params.append(RmsMesh.RmsVecParam("Ks", spec, spec, spec, 1.0))
-    params.append(RmsMesh.RmsVecParam("Ns", shininess, 0.0, 0.0, 0.0))
-    params.append(RmsMesh.RmsVecParam("Ke", em_color[0], em_color[1], em_color[2], em_strength))
-    params.append(RmsMesh.RmsVecParam("d", alpha, 0.0, 0.0, 0.0))
-    params.append(RmsMesh.RmsVecParam("use_tex", 1.0 if has_diffuse_tex else 0.0, 0.0, 0.0, 0.0))
-    return params
 
 
 def _extract_material_custom_props(blender_mat):
@@ -410,11 +248,21 @@ def export_rms(
     export_custom_props=True,
     create_indices=True,
     rms_version=2,
+    shader_export_mode="PER_MATERIAL",
+    prefix_shader_names=True,
+    shader_subdir="",
+    shader_lighting="LIT",
+    export_material_txt=False,
+    export_textures=True,
+    convert_textures_to_tga=True,
 ):
     if scale <= 0.0:
         raise ValueError("Scale must be greater than zero.")
     if rms_version not in (1, 2):
         raise ValueError(f"Unsupported .rms version: {rms_version}")
+    shader_mode = (shader_export_mode or "NONE").upper()
+    if shader_mode not in ("PER_MATERIAL", "SHARED", "NONE"):
+        raise ValueError(f"Unsupported shader_export_mode: {shader_export_mode}")
 
     result = ExportResult(filepath=filepath)
     mesh = RmsMesh()
@@ -589,45 +437,195 @@ def export_rms(
         mesh.vert_attr.append(RmsMesh.RmsVertexAttribute(ATTR_TC0 + 2, 4, "bone_idx"))
         mesh.vert_attr.append(RmsMesh.RmsVertexAttribute(ATTR_TC0 + 3, 4, "bone_weight"))
 
-    # Populate materials
+    out_dir = os.path.dirname(os.path.abspath(filepath))
+    if out_dir and not os.path.isdir(out_dir):
+        os.makedirs(out_dir, exist_ok=True)
+    mesh_stem = sanitize_filename(os.path.splitext(os.path.basename(filepath))[0], fallback="mesh")
+
+    # Populate materials, export textures, and generate .rsh / .txt files
     if export_materials:
-        semantic_map = _resolve_texture_semantics(texture_semantics, material_file)
-        diffuse_semantic = semantic_map["diffuse"]
+        semantic_map = resolve_texture_semantics(texture_semantics, material_file)
+        shader_subdir_norm = str(shader_subdir or "").replace("\\", "/").strip("/")
+        shader_out_dir = os.path.join(out_dir, *shader_subdir_norm.split("/")) if shader_subdir_norm else out_dir
+        exported_tex_cache = {}
+        used_shader_stems = set()
+        no_uv_tex_warned = False
+        mat_entries = []
+
         for m in mesh.materials:
             bmat = blender_materials.get(m.name)
             has_rox_material = False
+            has_rox_shader = False
+            has_rox_zwrite = False
+            has_rox_cull = False
 
             if bmat is not None and export_custom_props:
                 str_props, vec_props, int_props = _extract_material_custom_props(bmat)
                 for p in str_props:
                     if p.name == "rox_material":
                         has_rox_material = True
+                    elif p.name == "rox_shader":
+                        has_rox_shader = True
+                    elif p.name == "rox_zwrite":
+                        has_rox_zwrite = True
+                    elif p.name == "rox_cull":
+                        has_rox_cull = True
                     m.params.append(p)
                 m.vec_params.extend(vec_props)
                 m.int_params.extend(int_props)
 
-            if not has_rox_material and material_file:
-                m.params.insert(0, RmsMesh.RmsParam("rox_material", material_file))
+            spec = extract_material_shader_spec(
+                bmat,
+                semantic_map=semantic_map,
+                texture_path_prefix=texture_path_prefix,
+                lighting_mode=shader_lighting,
+                mat_name=m.name,
+            )
 
-            if bmat is not None:
-                m.textures.extend(
-                    _extract_material_textures(
-                        bmat, semantic_map=semantic_map, texture_path_prefix=texture_path_prefix
-                    )
+            if export_textures and spec.textures:
+                result.texture_count += export_material_textures(
+                    spec.textures.values(),
+                    base_export_dir=out_dir,
+                    texture_path_prefix=texture_path_prefix,
+                    convert_to_tga=convert_textures_to_tga,
+                    exported_cache=exported_tex_cache,
+                    warnings=result.warnings,
                 )
-                if export_bsdf_params:
-                    has_diffuse_tex = any(t.name == diffuse_semantic for t in m.textures)
-                    existing_vec_names = {p.name for p in m.vec_params}
-                    for vp in _extract_bsdf_vec_params(bmat, has_diffuse_tex=has_diffuse_tex):
-                        if vp.name not in existing_vec_names:
-                            m.vec_params.append(vp)
+
+            for slot in spec.textures.values():
+                m.textures.append(RmsMesh.RmsParam(slot.semantic, slot.filename))
+
+            if tc_count == 0 and spec.textures and shader_mode != "NONE" and not no_uv_tex_warned:
+                result.warnings.append(
+                    "One or more materials reference textures, but exported meshes have no UVs; "
+                    "omitting samplers from generated .rsh shaders."
+                )
+                no_uv_tex_warned = True
+
+            if export_bsdf_params and bmat is not None:
+                has_diffuse_tex = "diffuse" in spec.textures
+                existing_vec_names = {p.name for p in m.vec_params}
+                bsdf_vecs = (
+                    RmsMesh.RmsVecParam("Kd", *spec.base_color),
+                    RmsMesh.RmsVecParam("Ks", spec.specular, spec.specular, spec.specular, 1.0),
+                    RmsMesh.RmsVecParam("Ns", spec.shininess, 0.0, 0.0, 0.0),
+                    RmsMesh.RmsVecParam("Ke", *spec.emission_color, spec.emission_strength),
+                    RmsMesh.RmsVecParam("Pbr", spec.metallic, spec.roughness, spec.alpha, spec.alpha_cutoff),
+                    RmsMesh.RmsVecParam("d", spec.alpha, 0.0, 0.0, 0.0),
+                    RmsMesh.RmsVecParam("use_tex", 1.0 if has_diffuse_tex else 0.0, 0.0, 0.0, 0.0),
+                )
+                for vp in bsdf_vecs:
+                    if vp.name not in existing_vec_names:
+                        m.vec_params.append(vp)
+
+            mat_entries.append((m, bmat, spec, has_rox_material, has_rox_shader, has_rox_zwrite, has_rox_cull))
+
+        if shader_mode == "PER_MATERIAL":
+            for m, _bmat, spec, has_rm, has_rs, has_zw, has_cull in mat_entries:
+                if has_rm or has_rs:
+                    continue
+
+                mat_safe = sanitize_filename(m.name, fallback="default")
+                base_stem = f"{mesh_stem}_{mat_safe}" if prefix_shader_names else mat_safe
+                stem = base_stem
+                suffix = 2
+                while stem in used_shader_stems:
+                    stem = f"{base_stem}_{suffix}"
+                    suffix += 1
+                used_shader_stems.add(stem)
+
+                os.makedirs(shader_out_dir, exist_ok=True)
+                shader_filename = f"{stem}.rsh"
+                shader_abs = os.path.join(shader_out_dir, shader_filename)
+                shader_rel = join_resource_path(shader_subdir_norm, shader_filename)
+                rsh_src = generate_rsh_source(
+                    spec,
+                    has_uvs=(tc_count > 0),
+                    has_normals=export_normals,
+                    has_vertex_colors=has_any_colors,
+                    bone_count=len(mesh.joints),
+                )
+                with open(shader_abs, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(rsh_src)
+                result.shader_count += 1
+                result.shader_files.append(shader_abs)
+
+                if export_material_txt:
+                    txt_filename = f"{stem}.txt"
+                    txt_abs = os.path.join(shader_out_dir, txt_filename)
+                    txt_rel = join_resource_path(shader_subdir_norm, txt_filename)
+                    txt_src = generate_material_txt(shader_rel, backface_cull=spec.backface_cull)
+                    with open(txt_abs, "w", encoding="utf-8", newline="\n") as f:
+                        f.write(txt_src)
+                    result.material_txt_count += 1
+                    m.params.insert(0, RmsMesh.RmsParam("rox_material", txt_rel))
+                else:
+                    m.params.insert(0, RmsMesh.RmsParam("rox_shader", shader_rel))
+                    if not has_zw:
+                        m.params.append(RmsMesh.RmsParam("rox_zwrite", "true"))
+                    if spec.backface_cull and not has_cull:
+                        m.params.append(RmsMesh.RmsParam("rox_cull", "ccw"))
+
+        elif shader_mode == "SHARED":
+            targets = [e for e in mat_entries if not e[3] and not e[4]]
+            if targets:
+                diffuse_flags = ["diffuse" in e[2].textures for e in targets]
+                has_any_diffuse = any(diffuse_flags)
+                if has_any_diffuse and not all(diffuse_flags):
+                    result.warnings.append(
+                        "SHARED shader mode with mixed textured and untextured materials: "
+                        "the shared .rsh declares 'base_map', so untextured materials may show a missing-texture warning."
+                    )
+
+                os.makedirs(shader_out_dir, exist_ok=True)
+                shader_filename = f"{mesh_stem}.rsh"
+                shader_abs = os.path.join(shader_out_dir, shader_filename)
+                shader_rel = join_resource_path(shader_subdir_norm, shader_filename)
+                shared_spec = MaterialShaderSpec(
+                    name=mesh_stem,
+                    unlit=((shader_lighting or "LIT").upper() == "UNLIT"),
+                )
+                rsh_src = generate_rsh_source(
+                    shared_spec,
+                    has_uvs=(tc_count > 0),
+                    has_normals=export_normals,
+                    has_vertex_colors=has_any_colors,
+                    bone_count=len(mesh.joints),
+                    force_diffuse_sampler=(semantic_map["diffuse"] if has_any_diffuse else None),
+                )
+                with open(shader_abs, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(rsh_src)
+                result.shader_count += 1
+                result.shader_files.append(shader_abs)
+
+                txt_rel = ""
+                if export_material_txt:
+                    txt_filename = f"{mesh_stem}.txt"
+                    txt_abs = os.path.join(shader_out_dir, txt_filename)
+                    txt_rel = join_resource_path(shader_subdir_norm, txt_filename)
+                    all_cull = all(e[2].backface_cull for e in targets)
+                    txt_src = generate_material_txt(shader_rel, backface_cull=all_cull)
+                    with open(txt_abs, "w", encoding="utf-8", newline="\n") as f:
+                        f.write(txt_src)
+                    result.material_txt_count += 1
+
+                for m, _bmat, spec, _has_rm, _has_rs, has_zw, has_cull in targets:
+                    if export_material_txt:
+                        m.params.insert(0, RmsMesh.RmsParam("rox_material", txt_rel))
+                    else:
+                        m.params.insert(0, RmsMesh.RmsParam("rox_shader", shader_rel))
+                        if not has_zw:
+                            m.params.append(RmsMesh.RmsParam("rox_zwrite", "true"))
+                        if spec.backface_cull and not has_cull:
+                            m.params.append(RmsMesh.RmsParam("rox_cull", "ccw"))
+
+        else:  # NONE
+            for m, _bmat, _spec, has_rm, _has_rs, _has_zw, _has_cull in mat_entries:
+                if not has_rm and material_file:
+                    m.params.insert(0, RmsMesh.RmsParam("rox_material", material_file))
 
     if create_indices:
         mesh.create_indices()
-
-    out_dir = os.path.dirname(os.path.abspath(filepath))
-    if out_dir and not os.path.isdir(out_dir):
-        os.makedirs(out_dir, exist_ok=True)
 
     mesh.write(filepath, version=rms_version)
 
@@ -641,6 +639,7 @@ def export_rms(
         f"Exported Rox-Engine mesh: {filepath} "
         f"({result.vertex_count} verts, {result.index_count} indices, "
         f"{result.group_count} groups, {result.material_count} materials, "
-        f"{result.joint_count} joints)"
+        f"{result.joint_count} joints, {result.shader_count} shaders, "
+        f"{result.texture_count} textures)"
     )
     return result

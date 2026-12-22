@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "blender_rms_exporter"
-version = "1.1.0"
-name = "Rox-Engine Exporter (.rms / .ran)"
-tagline = "Export Blender meshes, skeletons, materials, and animations to Rox-Engine formats"
+version = "1.2.0"
+name = "Rox-Engine Exporter (.rms / .rsh / .ran)"
+tagline = "Export Blender meshes, skeletons, shaders, materials, textures, and animations to Rox-Engine formats"
 maintainer = "Torox Project <support@torox.org>"
 type = "add-on"
 
@@ -17,7 +17,7 @@ license = [
 ]
 
 [permissions]
-files = "Export .rms mesh and .ran animation files to disk"
+files = "Export .rms mesh, .rsh shader, .txt material, texture, and .ran animation files to disk"
 
 [build]
 paths_exclude_pattern = [
