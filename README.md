@@ -128,42 +128,6 @@ flowchart TB
 4. **Offline-first operation:** Local disk caches, `sha256` manifest verification, local asset fallbacks, and a `MockLedger` ensure applications and tests run reliably without network or devnet availability.
 5. **No private keys in the native client:** Content reads use standard HTTPS against Arweave gateways. Ownership writes run asynchronously behind `IRoxLedger` (via a local mock or an external relayer/oracle service), keeping wallet key management out of the C++ client and avoiding frame hitches on chain finality.
 
-### Permaweb Content & Async Ownership Flow
-
-Asset loading and on-chain ownership are intentionally separated into two distinct paths: **content-addressed reads** from Arweave and **non-blocking writes** through a chain-agnostic ledger adapter.
-
-```mermaid
-sequenceDiagram
-    participant App as Runtime (RoxWorld)
-    participant VFS as RoxResources VFS + ArweaveProvider
-    participant Cache as Local Disk Cache
-    participant Arweave as Arweave Gateway
-    participant Ledger as IRoxLedger (Mock / Oracle)
-    participant Chain as Arweave AO / Solana / EVM L2
-
-    Note over App,Arweave: Content-Addressed Scene & Asset Read Path
-    App->>VFS: Request scene manifest or template (ar://{txId})
-    VFS->>Cache: Check cached immutable blob by txId
-    alt Cache Hit
-        Cache-->>VFS: Return cached bytes immediately
-    else Cache Miss
-        VFS->>Arweave: HTTPS GET /{txId}
-        Arweave-->>VFS: Immutable JSON manifest / asset data
-        VFS->>Cache: Store immutable copy by txId
-    end
-    VFS-->>App: Verified payload (sha256 checked against manifest)
-    App->>App: Instantiate entities, meshes, and physics bodies
-
-    Note over App,Chain: Asynchronous Asset Ownership Write Path
-    App->>Ledger: requestClaim(playerAddress, templateTxId, metadata)
-    alt Offline / Local Dev (MockLedger)
-        Ledger-->>App: Immediate local claim receipt (Mock tokenId)
-    else On-Chain Backend
-        Ledger->>Chain: Submit claim / mint tx (metadata URI = ar://{templateTxId})
-        Chain-->>Ledger: Confirmed ledgerTokenId + claimTxSignature
-        Ledger-->>App: Async pollClaim() → OwnershipState::Owned
-    end
-```
 ## Getting Started
 
 ### Prerequisites
