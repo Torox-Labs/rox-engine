@@ -196,7 +196,8 @@ ROX_TEST(C2_H09_TextureFallbackConversionAndUpdateRegion)
     cubeTex.release();
 
     api.unsupportedFormats.clear();
-    std::vector<unsigned char> tex8x8(8 * 8 * 4, 0x55);
+    // 8x8 with 4 mips: 8x8 (64) + 4x4 (16) + 2x2 (4) + 1x1 (1) = 85 pixels
+    std::vector<unsigned char> tex8x8((8 * 8 + 4 * 4 + 2 * 2 + 1 * 1) * 4, 0x55);
     RoxRender::RoxTexture tex2d;
     ROX_EXPECT_TRUE(tex2d.buildTexture(tex8x8.data(), 8, 8, RoxRender::RoxTexture::COLOR_RGBA, 4));
     ROX_EXPECT_FALSE(tex2d.updateRegion(nullptr, 0, 0, 1, 1, 0));
