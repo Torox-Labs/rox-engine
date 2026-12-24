@@ -13,6 +13,7 @@
 // See the LICENSE file in the root directory for the full Rox-engine license terms.
 
 #include "RoxMaterial.h"
+#include "RoxResourcePathHelper.h"
 #include "RoxFormats/RoxTextParser.h"
 #include "RoxFormats/RoxStringConvert.h"
 #include "RoxMemory/RoxInvalidObject.h"
@@ -192,9 +193,13 @@ bool RoxMaterial::loadText(SharedMaterial& res, ResourceData& data, const char* 
 
                 if (std::strcmp(subsection_type, "shader") == 0)
                 {
-                    if (!p.m_shader.load(subsection_value))
+                    const std::string resolved_shader = detail::resolveRelativeResourcePath(
+                        name, subsection_value, RoxShaderInternal::getResourcesPrefix());
+                    if (resolved_shader.empty() || !p.m_shader.load(resolved_shader.c_str()))
                     {
-                        log() << "can't load shader when loading material '" << name << "'\n";
+                        log() << "can't load shader '" << subsection_value
+                              << "' (resolved '" << resolved_shader
+                              << "') when loading material '" << (name ? name : "") << "'\n";
                         return false;
                     }
                     continue;
@@ -231,9 +236,11 @@ bool RoxMaterial::loadText(SharedMaterial& res, ResourceData& data, const char* 
         }
         else if (std::strcmp(section_type, "@texture") == 0)
         {
+            const std::string resolved_tex = detail::resolveRelativeResourcePath(
+                name, parser.getSectionValue(section_idx), RoxTextureInternal::getResourcesPrefix());
             RoxTextureProxy tex;
             tex.create();
-            if (tex->load(parser.getSectionValue(section_idx)))
+            if (!resolved_tex.empty() && tex->load(resolved_tex.c_str()))
             {
                 const int texture_idx = res.getTextureIdx(parser.getSectionName(section_idx));
                 if (texture_idx < 0)
@@ -247,7 +254,7 @@ bool RoxMaterial::loadText(SharedMaterial& res, ResourceData& data, const char* 
                     res.m_textures[texture_idx].proxy = tex;
             }
             else
-                log() << "can't load texture when loading material " << name << "'\n";
+                log() << "can't load texture when loading material '" << (name ? name : "") << "'\n";
         }
         else if (std::strcmp(section_type, "@param") == 0)
         {

@@ -29,6 +29,7 @@
 
 #include "RoxMaterial.h"
 #include "RoxMesh.h"
+#include "RoxResourcePathHelper.h"
 
 namespace RoxScene
 {
@@ -243,6 +244,11 @@ bool RoxMesh::loadRmsSkeletonSection(SharedMesh& res, const void* data, size_t s
 
 bool RoxMesh::loadRmsMaterialSection(SharedMesh& res, const void* data, size_t size, int version)
 {
+    return loadRmsMaterialSection(res, data, size, version, 0);
+}
+
+bool RoxMesh::loadRmsMaterialSection(SharedMesh& res, const void* data, size_t size, int version, const char* base_path)
+{
     RoxFormats::RmsMaterialChunk c;
     if (!c.read(data, size, version))
     {
@@ -264,12 +270,34 @@ bool RoxMesh::loadRmsMaterialSection(SharedMesh& res, const void* data, size_t s
 
             if (name == "rox_material")
             {
-                to.load(value.c_str());
+                const std::string resolved = detail::resolveRelativeResourcePath(
+                    base_path, value.c_str(), RoxMaterialInternal::getResourcesPrefix());
+                if (resolved.empty())
+                    continue;
+
+                if (!to.load(resolved.c_str()))
+                {
+                    log() << "rms load warning: unable to load material '" << value
+                          << "' (resolved '" << resolved
+                          << "') for material '" << from.name
+                          << "' in mesh '" << (base_path ? base_path : "") << "'\n";
+                }
             }
             else if (name == "rox_shader")
             {
+                const std::string resolved = detail::resolveRelativeResourcePath(
+                    base_path, value.c_str(), RoxShaderInternal::getResourcesPrefix());
+                if (resolved.empty())
+                    continue;
+
                 RoxShader sh;
-                sh.load(value.c_str());
+                if (!sh.load(resolved.c_str()))
+                {
+                    log() << "rms load warning: unable to load shader '" << value
+                          << "' (resolved '" << resolved
+                          << "') for material '" << from.name
+                          << "' in mesh '" << (base_path ? base_path : "") << "'\n";
+                }
                 materialDefaultPass(to).setShader(sh);
             }
             else if (name == "rox_blend")
@@ -290,8 +318,13 @@ bool RoxMesh::loadRmsMaterialSection(SharedMesh& res, const void* data, size_t s
 
         for (size_t j = 0; j < from.textures.size(); ++j)
         {
+            const std::string resolved_tex = detail::resolveRelativeResourcePath(
+                base_path, from.textures[j].filename.c_str(), RoxTextureInternal::getResourcesPrefix());
+            if (resolved_tex.empty())
+                continue;
+
             RoxTexture tex;
-            tex.load(from.textures[j].filename.c_str());
+            tex.load(resolved_tex.c_str());
             to.setTexture(from.textures[j].semantics.c_str(), tex);
         }
 
@@ -371,7 +404,7 @@ bool RoxMesh::loadRms(SharedMesh& res, ResourceData& data, const char* name)
         {
         case RoxFormats::Rms::mesh_data: if (!loadRmsMeshSection(res, c.data, c.size, m.version)) return false; break;
         case RoxFormats::Rms::skeleton: if (!loadRmsSkeletonSection(res, c.data, c.size, m.version)) return false; break;
-        case RoxFormats::Rms::materials: if (!loadRmsMaterialSection(res, c.data, c.size, m.version)) return false; break;
+        case RoxFormats::Rms::materials: if (!loadRmsMaterialSection(res, c.data, c.size, m.version, name)) return false; break;
         case RoxFormats::Rms::general: if (!loadRmsGeneralSection(res, c.data, c.size, m.version)) return false; break;
             //default: log()<<"rms load warning: unknown chunk type\n"; //not an error
         }

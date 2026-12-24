@@ -445,7 +445,7 @@ def export_rms(
     # Populate materials, export textures, and generate .rsh / .txt files
     if export_materials:
         semantic_map = resolve_texture_semantics(texture_semantics, material_file)
-        shader_subdir_norm = str(shader_subdir or "").replace("\\", "/").strip("/")
+        shader_subdir_norm = join_resource_path(shader_subdir, "").rstrip("/")
         shader_out_dir = os.path.join(out_dir, *shader_subdir_norm.split("/")) if shader_subdir_norm else out_dir
         exported_tex_cache = {}
         used_shader_stems = set()
@@ -463,8 +463,12 @@ def export_rms(
                 str_props, vec_props, int_props = _extract_material_custom_props(bmat)
                 for p in str_props:
                     if p.name == "rox_material":
+                        if not p.value.strip():
+                            continue
                         has_rox_material = True
                     elif p.name == "rox_shader":
+                        if not p.value.strip():
+                            continue
                         has_rox_shader = True
                     elif p.name == "rox_zwrite":
                         has_rox_zwrite = True
@@ -554,7 +558,7 @@ def export_rms(
                     txt_filename = f"{stem}.txt"
                     txt_abs = os.path.join(shader_out_dir, txt_filename)
                     txt_rel = join_resource_path(shader_subdir_norm, txt_filename)
-                    txt_src = generate_material_txt(shader_rel, backface_cull=spec.backface_cull)
+                    txt_src = generate_material_txt(shader_filename, backface_cull=spec.backface_cull)
                     with open(txt_abs, "w", encoding="utf-8", newline="\n") as f:
                         f.write(txt_src)
                     result.material_txt_count += 1
@@ -604,7 +608,7 @@ def export_rms(
                     txt_abs = os.path.join(shader_out_dir, txt_filename)
                     txt_rel = join_resource_path(shader_subdir_norm, txt_filename)
                     all_cull = all(e[2].backface_cull for e in targets)
-                    txt_src = generate_material_txt(shader_rel, backface_cull=all_cull)
+                    txt_src = generate_material_txt(shader_filename, backface_cull=all_cull)
                     with open(txt_abs, "w", encoding="utf-8", newline="\n") as f:
                         f.write(txt_src)
                     result.material_txt_count += 1

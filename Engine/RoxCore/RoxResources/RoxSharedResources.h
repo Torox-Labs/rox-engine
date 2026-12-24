@@ -160,11 +160,18 @@ namespace RoxResources
 				{
 					ResHolder* holder = m_res_pool.allocate();
 					if (!holder)
+					{
+						m_res_map.erase(ir.first);
 						return RoxSharedResourceRef();
+					}
 
+					holder->orig_name = name;
 					ir.first->second = holder;
 					if (!m_base->fillResource(name, holder->res))
 					{
+						m_base->releaseResource(holder->res);
+						holder->orig_name.clear();
+						m_res_pool.free(holder);
 						m_res_map.erase(ir.first);
 						return RoxSharedResourceRef();
 					}
@@ -234,7 +241,8 @@ namespace RoxResources
 						continue;
 
 					m_base->releaseResource(it->second->res);
-					if (m_base->fillResource(it->first.c_str(), it->second->res))
+					const char* load_name = it->second->orig_name.empty() ? it->first.c_str() : it->second->orig_name.c_str();
+					if (m_base->fillResource(load_name, it->second->res))
 						++count;
 				}
 
@@ -255,7 +263,8 @@ namespace RoxResources
 					return false;
 
 				m_base->releaseResource(it->second->res);
-				return m_base->fillResource(it->first.c_str(), it->second->res);
+				const char* load_name = it->second->orig_name.empty() ? it->first.c_str() : it->second->orig_name.c_str();
+				return m_base->fillResource(load_name, it->second->res);
 			}
 
 			const char* getResName(const RoxSharedResourceRef& ref)
@@ -406,6 +415,7 @@ namespace RoxResources
 			{
 				t_res res;
 				int ref_count;
+				std::string orig_name;
 				resources_map_iterator map_it;
 
 				ResHolder() : ref_count(0)

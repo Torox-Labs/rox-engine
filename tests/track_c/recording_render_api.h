@@ -248,7 +248,7 @@ public:
         call.outputFormat = format;
         call.mipCount = mipCount;
         call.dataPtrs.push_back(data);
-        if (data && format == RoxRender::RoxTexture::COLOR_BGRA && width > 0 && height > 0)
+        if (data && (format == RoxRender::RoxTexture::COLOR_BGRA || format == RoxRender::RoxTexture::COLOR_RGBA) && width > 0 && height > 0)
         {
             const int mips = (mipCount <= 0) ? 1 : mipCount;
             size_t totalBytes = 0;

@@ -1,6 +1,7 @@
 #include "rox_test_framework.h"
 #include "recording_render_api.h"
 
+#include "RoxFormats/RoxMesh.h"
 #include "RoxMemory/RoxTmpBuffers.h"
 #include "RoxRender/RoxDebugDraw.h"
 #include "RoxRender/RoxRender.h"
@@ -8,12 +9,17 @@
 #include "RoxRender/RoxStatistics.h"
 #include "RoxRender/RoxTexture.h"
 #include "RoxRender/RoxVBO.h"
+#include "RoxResources/RoxMemoryResourcesProvider.h"
+#include "RoxResources/RoxResources.h"
+#include "RoxResources/RoxSharedResources.h"
 #include "RoxScene/RoxMaterial.h"
+#include "RoxScene/RoxMesh.h"
 #include "RoxScene/RoxShader.h"
 #include "RoxScene/RoxTexture.h"
 
 #include <cstring>
 #include <limits>
+#include <string>
 #include <vector>
 
 namespace
@@ -550,6 +556,317 @@ ROX_TEST(C2_L10_SceneTextureCropAndShaderBuild)
     ROX_EXPECT_FALSE(sh.build("@vertex\nvoid main() {}\n")); // missing pixel shader fails
     ROX_EXPECT_EQ(sh.internal().getUniformsCount(), beforeUniforms);
     sh.unload();
+}
+
+namespace
+{
+
+class ScopedResourcesProvider
+{
+public:
+    explicit ScopedResourcesProvider(RoxResources::IRoxResourcesProvider* next)
+        : m_prev(&RoxResources::getResourcesProvider())
+    {
+        RoxResources::setResourcesProvider(next);
+    }
+
+    ~ScopedResourcesProvider()
+    {
+        RoxResources::setResourcesProvider(m_prev);
+    }
+
+private:
+    RoxResources::IRoxResourcesProvider* m_prev;
+};
+
+std::vector<unsigned char> buildUncompressedTga32(unsigned short w,
+                                                  unsigned short h,
+                                                  const std::vector<unsigned char>& bgra,
+                                                  unsigned char descriptor = 0x08)
+{
+    std::vector<unsigned char> out(18 + bgra.size(), 0);
+    out[2] = 2; // uncompressed true-color
+    out[12] = static_cast<unsigned char>(w & 0xFF);
+    out[13] = static_cast<unsigned char>((w >> 8) & 0xFF);
+    out[14] = static_cast<unsigned char>(h & 0xFF);
+    out[15] = static_cast<unsigned char>((h >> 8) & 0xFF);
+    out[16] = 32;
+    out[17] = descriptor;
+    std::memcpy(out.data() + 18, bgra.data(), bgra.size());
+    return out;
+}
+
+std::vector<unsigned char> buildSimpleRmsWithMaterial(const RoxFormats::RmsMaterialChunk::MaterialInfo& matInfo)
+{
+    const float verts[9] = {
+        0.0f, 0.0f, 0.0f,
+        1.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f
+    };
+
+    RoxFormats::RmsMeshChunk meshChunk;
+    meshChunk.aabb_min = RoxMath::Vector3(0.0f, 0.0f, 0.0f);
+    meshChunk.aabb_max = RoxMath::Vector3(1.0f, 1.0f, 0.0f);
+    RoxFormats::RmsMeshChunk::Element posElem;
+    posElem.type = RoxFormats::RmsMeshChunk::pos;
+    posElem.dimension = 3;
+    posElem.offset = 0;
+    posElem.data_type = RoxFormats::RmsMeshChunk::float32;
+    posElem.semantics = "pos";
+    meshChunk.elements.push_back(posElem);
+    meshChunk.verts_count = 3;
+    meshChunk.vertex_stride = 12;
+    meshChunk.vertices_data = verts;
+    meshChunk.index_size = RoxFormats::RmsMeshChunk::no_indices;
+    RoxFormats::RmsMeshChunk::Lod lod;
+    RoxFormats::RmsMeshChunk::Group grp;
+    grp.name = "tri";
+    grp.material_idx = 0;
+    grp.offset = 0;
+    grp.count = 3;
+    grp.element_type = RoxFormats::RmsMeshChunk::triangles;
+    lod.groups.push_back(grp);
+    meshChunk.lods.push_back(lod);
+
+    std::vector<unsigned char> meshBytes(meshChunk.getChunkSize(), 0);
+    meshChunk.writeToBuf(meshBytes.data(), meshBytes.size());
+
+    RoxFormats::RmsMaterialChunk matChunk;
+    matChunk.materials.push_back(matInfo);
+    std::vector<unsigned char> matBytes(matChunk.getChunkSize(), 0);
+    matChunk.writeToBuf(matBytes.data(), matBytes.size());
+
+    RoxFormats::Rms rms;
+    rms.version = RoxFormats::Rms::latest_version;
+    rms.chunks.push_back({ RoxFormats::Rms::mesh_data, static_cast<unsigned int>(meshBytes.size()), meshBytes.data() });
+    rms.chunks.push_back({ RoxFormats::Rms::materials, static_cast<unsigned int>(matBytes.size()), matBytes.data() });
+
+    std::vector<unsigned char> out(rms.getRmsSize(), 0);
+    rms.writeToBuf(out.data(), out.size());
+    return out;
+}
+
+class TrackingSharedResources final : public RoxResources::RoxSharedResources<int, 4>
+{
+public:
+    bool shouldFail = false;
+    int releaseCount = 0;
+    std::vector<std::string> seenNames;
+
+private:
+    bool fillResource(const char* name, int& res) override
+    {
+        seenNames.emplace_back(name ? name : "");
+        if (shouldFail)
+            return false;
+        res = static_cast<int>(seenNames.size());
+        return true;
+    }
+
+    bool releaseResource(int& res) override
+    {
+        ++releaseCount;
+        res = 0;
+        return true;
+    }
+};
+
+} // namespace
+
+ROX_TEST(Scene_SubfolderRmsResolvesSiblingShaderAndTexture)
+{
+    rox_track_c_test::RecordingRenderAPI api;
+    rox_track_c_test::ScopedRenderAPI apiGuard(api);
+    api.shaderUniforms = {
+        makeUniform("base_map", RoxRender::RoxShader::UNIFORM_SAMPLER2D, 1),
+        makeUniform("u_kd", RoxRender::RoxShader::UNIFORM_VEC4, 1),
+    };
+
+    RoxResources::RoxMemoryResourcesProvider mem;
+    ScopedResourcesProvider resGuard(&mem);
+
+    const std::string rshSrc =
+        "@sampler base_map \"diffuse\"\n"
+        "@uniform u_kd \"Kd\" =0.8,0.2,0.1,1.0\n"
+        "@vertex\nvoid main() { gl_Position = vec4(0.0); }\n"
+        "@fragment\nvoid main() { gl_FragColor = vec4(1.0); }\n";
+    const std::vector<unsigned char> tgaBytes = buildUncompressedTga32(1, 1, { 255, 0, 0, 255 });
+
+    RoxFormats::RmsMaterialChunk::MaterialInfo matInfo;
+    matInfo.name = "CarMat";
+    matInfo.addStringParam("rox_shader", "car_Mat.rsh");
+    matInfo.addTextureInfo("diffuse", "paint.tga");
+    const std::vector<unsigned char> rmsBytes = buildSimpleRmsWithMaterial(matInfo);
+
+    ROX_EXPECT_TRUE(mem.add("sub/car.rms", rmsBytes.data(), rmsBytes.size()));
+    ROX_EXPECT_TRUE(mem.add("sub/car_Mat.rsh", rshSrc.data(), rshSrc.size()));
+    ROX_EXPECT_TRUE(mem.add("sub/paint.tga", tgaBytes.data(), tgaBytes.size()));
+
+    RoxScene::RoxMesh mesh;
+    ROX_EXPECT_TRUE(mesh.load("sub/car.rms"));
+    ROX_EXPECT_EQ(mesh.getGroupsCount(), 1);
+
+    const RoxScene::RoxMaterial& mat = mesh.getMaterial(0);
+    const int passIdx = mat.getPassIdx(RoxScene::RoxMaterial::default_pass);
+    ROX_EXPECT_TRUE(passIdx >= 0);
+    if (passIdx >= 0)
+        ROX_EXPECT_TRUE(mat.getPass(passIdx).getShader().internal().getSharedData().isValid());
+
+    ROX_EXPECT_TRUE(mat.getParamIdx("Kd") >= 0);
+    const RoxScene::RoxTextureProxy& tex = mat.getTexture("diffuse");
+    ROX_EXPECT_TRUE(tex.isValid() && tex->getWidth() == 1 && tex->getHeight() == 1);
+
+    mesh.unload();
+}
+
+ROX_TEST(Scene_SubfolderMaterialTxtAndLegacyFallback)
+{
+    rox_track_c_test::RecordingRenderAPI api;
+    rox_track_c_test::ScopedRenderAPI apiGuard(api);
+    api.shaderUniforms = {
+        makeUniform("u_kd", RoxRender::RoxShader::UNIFORM_VEC4, 1),
+    };
+
+    RoxResources::RoxMemoryResourcesProvider mem;
+    ScopedResourcesProvider resGuard(&mem);
+
+    const std::string rshSrc =
+        "@uniform u_kd \"Kd\" =0.5,0.5,0.5,1.0\n"
+        "@vertex\nvoid main() { gl_Position = vec4(0.0); }\n"
+        "@fragment\nvoid main() { gl_FragColor = vec4(1.0); }\n";
+
+    // Case A: sub/model.rms -> root obj.txt -> root obj.rsh
+    const std::string rootTxt = "@pass \"default\"\nshader=\"obj.rsh\"\nzwrite=true\n";
+    ROX_EXPECT_TRUE(mem.add("obj.rsh", rshSrc.data(), rshSrc.size()));
+    ROX_EXPECT_TRUE(mem.add("obj.txt", rootTxt.data(), rootTxt.size()));
+    RoxFormats::RmsMaterialChunk::MaterialInfo matA;
+    matA.name = "RootFallbackMat";
+    matA.addStringParam("rox_material", "obj.txt");
+    const std::vector<unsigned char> rmsA = buildSimpleRmsWithMaterial(matA);
+    ROX_EXPECT_TRUE(mem.add("sub/model.rms", rmsA.data(), rmsA.size()));
+
+    RoxScene::RoxMesh meshA;
+    ROX_EXPECT_TRUE(meshA.load("sub/model.rms"));
+    const int passA = meshA.getMaterial(0).getPassIdx(RoxScene::RoxMaterial::default_pass);
+    ROX_EXPECT_TRUE(passA >= 0);
+    if (passA >= 0)
+        ROX_EXPECT_TRUE(meshA.getMaterial(0).getPass(passA).getShader().internal().getSharedData().isValid());
+    meshA.unload();
+
+    // Case B: sub/m2.rms -> sub/shaders/m2.txt -> sub/shaders/m2.rsh
+    const std::string siblingTxt = "@pass \"default\"\nshader=\"m2.rsh\"\nzwrite=true\n";
+    ROX_EXPECT_TRUE(mem.add("sub/shaders/m2.rsh", rshSrc.data(), rshSrc.size()));
+    ROX_EXPECT_TRUE(mem.add("sub/shaders/m2.txt", siblingTxt.data(), siblingTxt.size()));
+    RoxFormats::RmsMaterialChunk::MaterialInfo matB;
+    matB.name = "SiblingTxtMat";
+    matB.addStringParam("rox_material", "shaders/m2.txt");
+    const std::vector<unsigned char> rmsB = buildSimpleRmsWithMaterial(matB);
+    ROX_EXPECT_TRUE(mem.add("sub/m2.rms", rmsB.data(), rmsB.size()));
+
+    RoxScene::RoxMesh meshB;
+    ROX_EXPECT_TRUE(meshB.load("sub/m2.rms"));
+    const int passB = meshB.getMaterial(0).getPassIdx(RoxScene::RoxMaterial::default_pass);
+    ROX_EXPECT_TRUE(passB >= 0);
+    if (passB >= 0)
+        ROX_EXPECT_TRUE(meshB.getMaterial(0).getPass(passB).getShader().internal().getSharedData().isValid());
+    meshB.unload();
+
+    // Case C: legacy sub/shaders/legacy.txt referencing "shaders/legacy.rsh" -> sub/shaders/legacy.rsh
+    const std::string legacyTxt = "@pass \"default\"\nshader=\"shaders/legacy.rsh\"\nzwrite=true\n";
+    ROX_EXPECT_TRUE(mem.add("sub/shaders/legacy.rsh", rshSrc.data(), rshSrc.size()));
+    ROX_EXPECT_TRUE(mem.add("sub/shaders/legacy.txt", legacyTxt.data(), legacyTxt.size()));
+    RoxScene::RoxMaterial legacyMat;
+    ROX_EXPECT_TRUE(legacyMat.load("sub/shaders/legacy.txt"));
+    const int passC = legacyMat.getPassIdx(RoxScene::RoxMaterial::default_pass);
+    ROX_EXPECT_TRUE(passC >= 0);
+    if (passC >= 0)
+        ROX_EXPECT_TRUE(legacyMat.getPass(passC).getShader().internal().getSharedData().isValid());
+    legacyMat.unload();
+}
+
+ROX_TEST(Scene_Tga32BgraSwapAndCombinedFlip)
+{
+    rox_track_c_test::RecordingRenderAPI api;
+    rox_track_c_test::ScopedRenderAPI apiGuard(api);
+
+    // 1x1 BGRA swap check: (B=255, G=10, R=20, A=180) -> RGBA (20, 10, 255, 180)
+    const std::vector<unsigned char> tga1x1 = buildUncompressedTga32(1, 1, { 255, 10, 20, 180 }, 0x08);
+    RoxMemory::RoxTmpBufferRef buf1(tga1x1.size());
+    buf1.copyFrom(tga1x1.data(), tga1x1.size());
+    RoxScene::SharedTexture tex1;
+    ROX_EXPECT_TRUE(RoxScene::RoxTexture::loadTga(tex1, buf1, "bgra.tga"));
+    buf1.free();
+    ROX_EXPECT_EQ(api.createdTextures.size(), static_cast<size_t>(1));
+    const auto& px1 = api.createdTextures.back().face0Bytes;
+    ROX_EXPECT_EQ(px1.size(), static_cast<size_t>(4));
+    if (px1.size() == 4)
+    {
+        ROX_EXPECT_EQ(px1[0], static_cast<unsigned char>(20));
+        ROX_EXPECT_EQ(px1[1], static_cast<unsigned char>(10));
+        ROX_EXPECT_EQ(px1[2], static_cast<unsigned char>(255));
+        ROX_EXPECT_EQ(px1[3], static_cast<unsigned char>(180));
+    }
+    tex1.release();
+
+    // 2x2 combined horizontal + vertical flip (descriptor bits 0x10 | 0x20 = 0x30)
+    // Input pixels (B,G,R,A): p0=(0,0,10,255), p1=(0,0,20,255), p2=(0,0,30,255), p3=(0,0,40,255)
+    // After H flip + V flip, order is [p3, p2, p1, p0] with R/B swapped
+    const std::vector<unsigned char> tgaFlip = buildUncompressedTga32(
+        2, 2,
+        {
+            0, 0, 10, 255,  0, 0, 20, 255,
+            0, 0, 30, 255,  0, 0, 40, 255
+        },
+        0x08 | 0x10 | 0x20);
+    RoxMemory::RoxTmpBufferRef buf2(tgaFlip.size());
+    buf2.copyFrom(tgaFlip.data(), tgaFlip.size());
+    RoxScene::SharedTexture tex2;
+    ROX_EXPECT_TRUE(RoxScene::RoxTexture::loadTga(tex2, buf2, "flip.tga"));
+    buf2.free();
+    ROX_EXPECT_EQ(api.createdTextures.size(), static_cast<size_t>(2));
+    const auto& px = api.createdTextures.back().face0Bytes;
+    ROX_EXPECT_EQ(px.size(), static_cast<size_t>(16));
+    if (px.size() == 16)
+    {
+        ROX_EXPECT_EQ(px[0], static_cast<unsigned char>(40));
+        ROX_EXPECT_EQ(px[4], static_cast<unsigned char>(30));
+        ROX_EXPECT_EQ(px[8], static_cast<unsigned char>(20));
+        ROX_EXPECT_EQ(px[12], static_cast<unsigned char>(10));
+    }
+    tex2.release();
+}
+
+ROX_TEST(Resources_SharedFailureCleanupAndReloadCasing)
+{
+    TrackingSharedResources shared;
+    shared.forceLowercase(true);
+
+    // Failed loads must release/free pool slots so repeated failures never exhaust capacity (block_count=4)
+    shared.shouldFail = true;
+    for (int i = 0; i < 6; ++i)
+    {
+        const std::string key = "Missing_" + std::to_string(i) + ".rsh";
+        ROX_EXPECT_FALSE(shared.access(key.c_str()).isValid());
+    }
+    ROX_EXPECT_EQ(shared.releaseCount, 6);
+
+    // Reloading preserves original mixed-case filename
+    shared.shouldFail = false;
+    shared.seenNames.clear();
+    {
+        TrackingSharedResources::RoxSharedResourceRef ref = shared.access("Sub/MyModel_Mat.RSH");
+        ROX_EXPECT_TRUE(ref.isValid());
+        ROX_EXPECT_EQ(shared.seenNames.size(), static_cast<size_t>(1));
+        ROX_EXPECT_EQ(shared.seenNames.back(), std::string("Sub/MyModel_Mat.RSH"));
+
+        ROX_EXPECT_TRUE(shared.reloadResource("sub/mymodel_mat.rsh"));
+        ROX_EXPECT_EQ(shared.seenNames.size(), static_cast<size_t>(2));
+        ROX_EXPECT_EQ(shared.seenNames.back(), std::string("Sub/MyModel_Mat.RSH"));
+
+        ROX_EXPECT_EQ(shared.reloadResources(), 1);
+        ROX_EXPECT_EQ(shared.seenNames.size(), static_cast<size_t>(3));
+        ROX_EXPECT_EQ(shared.seenNames.back(), std::string("Sub/MyModel_Mat.RSH"));
+    }
 }
 
 int main()

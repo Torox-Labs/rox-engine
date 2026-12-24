@@ -13,6 +13,7 @@
 // See the LICENSE file in the root directory for the full Rox-engine license terms.
 
 #include "RoxShader.h"
+#include "RoxResourcePathHelper.h"
 #include "RoxScene.h"
 #include "RoxCamera.h"
 #include "RoxMemory/RoxInvalidObject.h"
@@ -185,17 +186,12 @@ bool loadRoxShaderInternal(SharedShader& res, ShaderDescription& desc, ResourceD
                 return false;
             }
 
-            std::string path(name ? name : "");
-            size_t p = path.rfind("/");
-            if (p == std::string::npos)
-                p = path.rfind("\\");
-
-            if (p == std::string::npos)
-                path.clear();
-            else
-                path.resize(p + 1);
-
-            path.append(file);
+            const std::string path = detail::resolveRelativeResourcePath(name, file, "");
+            if (path.empty())
+            {
+                log() << "unable to load include in shader " << name << ": invalid filename\n";
+                return false;
+            }
 
             RoxResources::IRoxResourceData* file_data = RoxResources::getResourcesProvider().access(path.c_str());
             if (!file_data)

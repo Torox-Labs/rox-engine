@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "blender_rms_exporter"
-version = "1.2.0"
+version = "1.2.1"
 name = "Rox-Engine Exporter (.rms / .rsh / .ran)"
 tagline = "Export Blender meshes, skeletons, shaders, materials, textures, and animations to Rox-Engine formats"
 maintainer = "Torox Project <support@torox.org>"
