@@ -162,6 +162,62 @@ def _compute_shininess(roughness):
     return max(1.0, ((1.0 - clamped) ** 2) * 128.0)
 
 
+def _find_surface_shader_nodes(node_tree):
+    """Find shader nodes wired to the active Material Output Surface, falling back to all nodes."""
+    output_node = None
+    for node in node_tree.nodes:
+        if getattr(node, "type", "") == "OUTPUT_MATERIAL":
+            if getattr(node, "is_active_output", False):
+                output_node = node
+                break
+            if output_node is None:
+                output_node = node
+
+    bsdf = None
+    emission_node = None
+    diffuse_node = None
+    glossy_node = None
+
+    def record_node(node):
+        nonlocal bsdf, emission_node, diffuse_node, glossy_node
+        ntype = getattr(node, "type", "")
+        if ntype == "BSDF_PRINCIPLED" and bsdf is None:
+            bsdf = node
+        elif ntype == "EMISSION" and emission_node is None:
+            emission_node = node
+        elif ntype == "BSDF_DIFFUSE" and diffuse_node is None:
+            diffuse_node = node
+        elif ntype == "BSDF_GLOSSY" and glossy_node is None:
+            glossy_node = node
+
+    if output_node is not None:
+        visited = set()
+        surface_sock = output_node.inputs.get("Surface") if hasattr(output_node, "inputs") else None
+
+        def walk_surface(sock):
+            if sock is None or not getattr(sock, "is_linked", False):
+                return
+            for link in sock.links:
+                node = link.from_node
+                if node in visited:
+                    continue
+                visited.add(node)
+                ntype = getattr(node, "type", "")
+                if ntype in ("BSDF_PRINCIPLED", "EMISSION", "BSDF_DIFFUSE", "BSDF_GLOSSY"):
+                    record_node(node)
+                elif ntype in ("MIX_SHADER", "ADD_SHADER"):
+                    for inp in getattr(node, "inputs", ()):
+                        walk_surface(inp)
+
+        walk_surface(surface_sock)
+
+    if bsdf is None and emission_node is None and diffuse_node is None and glossy_node is None:
+        for node in node_tree.nodes:
+            record_node(node)
+
+    return bsdf, emission_node, diffuse_node, glossy_node
+
+
 def extract_material_shader_spec(
     blender_mat,
     semantic_map,
@@ -200,20 +256,7 @@ def extract_material_shader_spec(
                 image=image,
             )
 
-    bsdf = None
-    emission_node = None
-    diffuse_node = None
-    glossy_node = None
-    for node in node_tree.nodes:
-        ntype = getattr(node, "type", "")
-        if ntype == "BSDF_PRINCIPLED" and bsdf is None:
-            bsdf = node
-        elif ntype == "EMISSION" and emission_node is None:
-            emission_node = node
-        elif ntype == "BSDF_DIFFUSE" and diffuse_node is None:
-            diffuse_node = node
-        elif ntype == "BSDF_GLOSSY" and glossy_node is None:
-            glossy_node = node
+    bsdf, emission_node, diffuse_node, glossy_node = _find_surface_shader_nodes(node_tree)
 
     if bsdf is not None:
         spec.base_color = _read_socket_color(bsdf, ("Base Color",), (0.8, 0.8, 0.8, 1.0))
@@ -353,6 +396,25 @@ def export_material_textures(
         width = int(size[0]) if len(size) >= 1 else 0
         height = int(size[1]) if len(size) >= 2 else 0
         pixels = getattr(image, "pixels", None)
+        if width <= 0 or height <= 0:
+            # Touch pixels to trigger lazy loading in Blender, then reload from disk if still empty
+            if pixels is not None:
+                try:
+                    _ = len(pixels)
+                except Exception:
+                    pass
+                size = getattr(image, "size", (0, 0))
+                width = int(size[0]) if len(size) >= 1 else 0
+                height = int(size[1]) if len(size) >= 2 else 0
+            if (width <= 0 or height <= 0) and src_path and hasattr(image, "reload"):
+                try:
+                    image.reload()
+                except Exception:
+                    pass
+                size = getattr(image, "size", (0, 0))
+                width = int(size[0]) if len(size) >= 1 else 0
+                height = int(size[1]) if len(size) >= 2 else 0
+                pixels = getattr(image, "pixels", None)
         if width > 0 and height > 0 and pixels is not None and len(pixels) >= width * height * 4:
             dst_path = os.path.join(base_export_dir, *target_rel.split("/"))
             write_tga_from_rgba_floats(dst_path, width, height, pixels)
@@ -401,7 +463,10 @@ def generate_rsh_source(
     active_keys = set()
 
     if has_uvs:
+        allowed_unlit = ("diffuse", "emissive", "alpha")
         for slot_key, sampler_name in _SAMPLER_ORDER:
+            if spec.unlit and slot_key not in allowed_unlit:
+                continue
             if slot_key in spec.textures:
                 active_samplers.append((slot_key, sampler_name, spec.textures[slot_key].semantic))
                 active_keys.add(slot_key)
@@ -429,8 +494,10 @@ def generate_rsh_source(
 
     lines.append(f'@uniform u_kd "Kd" ={_fmt_vec4(*spec.base_color)}')
     if not spec.unlit:
-        lines.append(f'@uniform u_ks "Ks" ={_fmt_vec4(spec.specular, spec.specular, spec.specular, 1.0)}')
-        lines.append(f'@uniform u_ns "Ns" ={_fmt_vec4(spec.shininess, 0.0, 0.0, 0.0)}')
+        if not has_specular_map:
+            lines.append(f'@uniform u_ks "Ks" ={_fmt_vec4(spec.specular, spec.specular, spec.specular, 1.0)}')
+        if not has_roughness_map:
+            lines.append(f'@uniform u_ns "Ns" ={_fmt_vec4(spec.shininess, 0.0, 0.0, 0.0)}')
     lines.append(f'@uniform u_ke "Ke" ={_fmt_vec4(*spec.emission_color, spec.emission_strength)}')
     lines.append(f'@uniform u_pbr "Pbr" ={_fmt_vec4(spec.metallic, spec.roughness, spec.alpha, spec.alpha_cutoff)}')
     if has_base_map:
@@ -517,8 +584,10 @@ def generate_rsh_source(
         lines.append(f"uniform sampler2D {sampler_name};")
     lines.append("uniform vec4 u_kd;")
     if not spec.unlit:
-        lines.append("uniform vec4 u_ks;")
-        lines.append("uniform vec4 u_ns;")
+        if not has_specular_map:
+            lines.append("uniform vec4 u_ks;")
+        if not has_roughness_map:
+            lines.append("uniform vec4 u_ns;")
     lines.append("uniform vec4 u_ke;")
     lines.append("uniform vec4 u_pbr;")
     if has_base_map:

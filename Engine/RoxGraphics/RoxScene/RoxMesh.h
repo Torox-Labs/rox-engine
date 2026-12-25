@@ -351,6 +351,7 @@ public:
     static bool loadRmsMeshSection(SharedMesh& res, const void* data, size_t size, int version);
     static bool loadRmsSkeletonSection(SharedMesh& res, const void* data, size_t size, int version);
     static bool loadRmsMaterialSection(SharedMesh& res, const void* data, size_t size, int version);
+    static bool loadRmsMaterialSection(SharedMesh& res, const void* data, size_t size, int version, const char* base_path);
     static bool loadRmsGeneralSection(SharedMesh& res, const void* data, size_t size, int version);
 
     const RoxMeshInternal& internal() const { return m_internal; }

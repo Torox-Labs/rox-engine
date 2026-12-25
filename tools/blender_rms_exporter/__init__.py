@@ -8,7 +8,7 @@
 bl_info = {
     "name": "Rox-Engine Exporter (.rms / .rsh / .ran)",
     "author": "Torox Project (based on nya-engine)",
-    "version": (1, 2, 0),
+    "version": (1, 2, 1),
     "blender": (4, 2, 0),
     "location": "File > Export > Rox-Engine Mesh (.rms) / Shader (.rsh) / Animation (.ran)",
     "description": "Export Rox-Engine .rms meshes/skeletons, .rsh shaders/materials/textures, and .ran animations (Blender 4.2+ / 5.x)",

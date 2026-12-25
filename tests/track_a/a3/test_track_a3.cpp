@@ -302,6 +302,32 @@ ROX_TEST(M15_RoxStringConvert_HighBitNonAsciiBytes)
     ROX_EXPECT_EQ(order, RoxRender::CullFace::CCW);
 }
 
+ROX_TEST(RoxStringConvert_BlendModesCaseInsensitive)
+{
+    RoxRender::Blend::MODE src = RoxRender::Blend::ZERO;
+    RoxRender::Blend::MODE dst = RoxRender::Blend::ZERO;
+
+    ROX_EXPECT_TRUE(RoxFormats::blendModeFromString("src_alpha:inv_src_alpha", src, dst));
+    ROX_EXPECT_EQ(src, RoxRender::Blend::SRC_ALPHA);
+    ROX_EXPECT_EQ(dst, RoxRender::Blend::INV_SRC_ALPHA);
+
+    ROX_EXPECT_TRUE(RoxFormats::blendModeFromString("SRC_ALPHA:INV_SRC_ALPHA", src, dst));
+    ROX_EXPECT_EQ(src, RoxRender::Blend::SRC_ALPHA);
+    ROX_EXPECT_EQ(dst, RoxRender::Blend::INV_SRC_ALPHA);
+
+    ROX_EXPECT_TRUE(RoxFormats::blendModeFromString("zero:one", src, dst));
+    ROX_EXPECT_EQ(src, RoxRender::Blend::ZERO);
+    ROX_EXPECT_EQ(dst, RoxRender::Blend::ONE);
+
+    ROX_EXPECT_TRUE(RoxFormats::blendModeFromString("dst_color:inv_dst_color", src, dst));
+    ROX_EXPECT_EQ(src, RoxRender::Blend::DST_COLOR);
+    ROX_EXPECT_EQ(dst, RoxRender::Blend::INV_DST_COLOR);
+
+    ROX_EXPECT_EQ(RoxFormats::blendModeFromString("  Src_Color "), RoxRender::Blend::SRC_COLOR);
+    ROX_EXPECT_EQ(RoxFormats::blendModeFromString("dst_alpha"), RoxRender::Blend::DST_ALPHA);
+    ROX_EXPECT_EQ(RoxFormats::blendModeFromString("inv_dst_alpha"), RoxRender::Blend::INV_DST_ALPHA);
+}
+
 int main()
 {
     return ROX_RUN_ALL_TESTS();

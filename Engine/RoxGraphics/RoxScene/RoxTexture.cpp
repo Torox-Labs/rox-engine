@@ -281,7 +281,7 @@ bool RoxTexture::loadTga(SharedTexture& res, ResourceData& data, const char* nam
         return false;
     }
 
-    if (tga.channels == 3 || tga.horisontal_flip || tga.vertical_flip)
+    if (tga.channels == 3 || tga.channels == 4 || tga.horisontal_flip || tga.vertical_flip)
     {
         if (!tmp_data.getData())
         {
@@ -290,10 +290,15 @@ bool RoxTexture::loadTga(SharedTexture& res, ResourceData& data, const char* nam
             if (tga.horisontal_flip || tga.vertical_flip)
             {
                 if (tga.horisontal_flip)
+                {
                     tga.flipHorisontal(color_data, tmp_data.getData());
-
-                if (tga.vertical_flip)
+                    if (tga.vertical_flip)
+                        tga.flipVertical(tmp_data.getData(), tmp_data.getData());
+                }
+                else if (tga.vertical_flip)
+                {
                     tga.flipVertical(color_data, tmp_data.getData());
+                }
             }
             else
                 tmp_data.copyFrom(color_data, tga.uncompressed_size);
@@ -309,8 +314,8 @@ bool RoxTexture::loadTga(SharedTexture& res, ResourceData& data, const char* nam
                 tga.flipVertical(tmp_data.getData(), tmp_data.getData());
         }
 
-        if (tga.channels == 3)
-            RoxRender::bitmapRgbToBgr((unsigned char*)color_data, tga.width, tga.height, 3);
+        if (tga.channels == 3 || tga.channels == 4)
+            RoxRender::bitmapRgbToBgr((unsigned char*)color_data, tga.width, tga.height, tga.channels);
     }
 
     const bool result = res.tex.buildTexture(color_data, tga.width, tga.height, color_format);

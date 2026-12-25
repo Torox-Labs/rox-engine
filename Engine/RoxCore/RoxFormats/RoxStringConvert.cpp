@@ -61,16 +61,16 @@ namespace RoxFormats
             return RoxRender::Blend::ONE;
 
         const std::string ss = fixString(s);
-        if (ss == "SRC_ALPHA") return RoxRender::Blend::SRC_ALPHA;
-        if (ss == "INV_SRC_ALPHA") return RoxRender::Blend::INV_SRC_ALPHA;
-        if (ss == "SRC_COLOR") return RoxRender::Blend::SRC_COLOR;
-        if (ss == "INV_SRC_COLOR") return RoxRender::Blend::INV_SRC_COLOR;
-        if (ss == "DST_COLOR") return RoxRender::Blend::DST_COLOR;
-        if (ss == "INV_DST_COLOR") return RoxRender::Blend::INV_DST_COLOR;
-        if (ss == "DST_ALPHA") return RoxRender::Blend::DST_ALPHA;
-        if (ss == "INV_DST_ALPHA") return RoxRender::Blend::INV_DST_ALPHA;
-        if (ss == "ZERO") return RoxRender::Blend::ZERO;
-        if (ss == "ONE") return RoxRender::Blend::ONE;
+        if (ss == "src_alpha") return RoxRender::Blend::SRC_ALPHA;
+        if (ss == "inv_src_alpha") return RoxRender::Blend::INV_SRC_ALPHA;
+        if (ss == "src_color") return RoxRender::Blend::SRC_COLOR;
+        if (ss == "inv_src_color") return RoxRender::Blend::INV_SRC_COLOR;
+        if (ss == "dst_color") return RoxRender::Blend::DST_COLOR;
+        if (ss == "inv_dst_color") return RoxRender::Blend::INV_DST_COLOR;
+        if (ss == "dst_alpha") return RoxRender::Blend::DST_ALPHA;
+        if (ss == "inv_dst_alpha") return RoxRender::Blend::INV_DST_ALPHA;
+        if (ss == "zero") return RoxRender::Blend::ZERO;
+        if (ss == "one") return RoxRender::Blend::ONE;
 
         return RoxRender::Blend::ONE;
     }

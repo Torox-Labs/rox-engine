@@ -129,9 +129,9 @@ def clean_texture_filename(raw_path, prefix=""):
 def write_tga_from_rgba_floats(filepath, width, height, pixels):
     """Write bottom-to-top RGBA float [0, 1] pixels as an uncompressed Rox-compatible TGA.
 
-    RoxTexture::loadTga only swaps RGB->BGR for 24-bit images, so opaque images are
-    written as 24-bit BGR (descriptor 0x00) and images with transparency as 32-bit BGRA
-    (descriptor 0x08), keeping Blender's bottom-left origin intact for OpenGL UVs.
+    Opaque images are written as 24-bit BGR (descriptor 0x00) and images with transparency
+    as 32-bit BGRA (descriptor 0x08), keeping Blender's bottom-left origin intact for OpenGL
+    UVs; RoxTexture::loadTga swaps both 24-bit BGR and 32-bit BGRA to RGB/RGBA on load.
     """
     width = int(width)
     height = int(height)
