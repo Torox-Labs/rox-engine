@@ -15,6 +15,9 @@
 
 #include "RoxLogger/RoxLogger.h"
 #include "RoxRenderOpengl.h"
+#ifdef ROX_ENABLE_METAL
+#include "RoxRenderMetal.h"
+#endif
 #include "RoxTransform.h"
 #include "RoxMath/RoxVector.h"
 
@@ -27,11 +30,12 @@ namespace RoxRender
 
 		IRoxRenderAPI* availableRenderInterface()
 		{
-#if __APPLE__
-			//TODO: Add Metal Support
+#ifdef ROX_ENABLE_METAL
+			if (RoxRenderMetal::get().isAvailable())
+				return &RoxRenderMetal::get();
 #endif
 
-#if WIN32
+#ifdef _WIN32
 			//TODO: Add DirectX Support
 #endif
 
@@ -167,12 +171,32 @@ namespace RoxRender
 		render_interface->applyState(current_state);
 	}
 
+	bool beginFrame()
+	{
+		return render_interface ? render_interface->beginFrame() : false;
+	}
+
+	void endFrame()
+	{
+		if (render_interface)
+			render_interface->endFrame();
+	}
+
+	void onResize(unsigned int width, unsigned int height)
+	{
+		if (render_interface)
+			render_interface->onResize(width, height);
+	}
+
 	// TODO: Add support to Metal,DirectX, and Vulkan
 	RENDER_API getRenderAPI()
 	{
 		if (render_interface == &RoxRenderOpengl::get())
 			return RENDER_API_OPENGL;
-
+#ifdef ROX_ENABLE_METAL
+		if (render_interface == &RoxRenderMetal::get())
+			return RENDER_API_METAL;
+#endif
 		return RENDER_API_CUSTOM;
 	}
 
@@ -182,6 +206,9 @@ namespace RoxRender
 		switch (api)
 		{
 		case RENDER_API_OPENGL: return setRenderAPI(&RoxRenderOpengl::get());
+#ifdef ROX_ENABLE_METAL
+		case RENDER_API_METAL: return setRenderAPI(&RoxRenderMetal::get());
+#endif
 		case RENDER_API_CUSTOM: return false;
 		}
 		return false;

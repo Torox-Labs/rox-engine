@@ -1,6 +1,13 @@
 # ====== Define Sources ======
 file(GLOB_RECURSE RENDER_SRC CONFIGURE_DEPENDS "*.cpp" "*.h")
 
+if(ROX_ENABLE_METAL)
+    file(GLOB_RECURSE RENDER_METAL_SRC CONFIGURE_DEPENDS "*.mm")
+    list(APPEND RENDER_SRC ${RENDER_METAL_SRC})
+else()
+    list(FILTER RENDER_SRC EXCLUDE REGEX "RoxShaderTranspiler\\.cpp$")
+endif()
+
 # ====== Add Library ======
 add_library(RoxRender STATIC ${RENDER_SRC})
 
@@ -14,11 +21,20 @@ target_include_directories(RoxRender
 target_compile_features(RoxRender PUBLIC cxx_std_17)
 target_link_libraries(RoxRender PRIVATE GLAD rox_sanitizer_options rox_engine_warnings)
 
-
-# ====== Set File Language To Objective C++ ======
-if(APPLE)
-    set_source_files_properties(${RENDER_SRC} PROPERTIES
-        LANGUAGE OBJCXX
+# ====== Metal Backend (macOS) ======
+if(ROX_ENABLE_METAL)
+    target_compile_definitions(RoxRender PUBLIC ROX_ENABLE_METAL=1)
+    set_source_files_properties(${RENDER_METAL_SRC} PROPERTIES
+        COMPILE_OPTIONS "-fobjc-arc"
+    )
+    find_library(METAL_FRAMEWORK Metal REQUIRED)
+    find_library(QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
+    find_library(FOUNDATION_FRAMEWORK Foundation REQUIRED)
+    target_link_libraries(RoxRender PUBLIC
+        RoxShaderTranspilerDeps
+        ${METAL_FRAMEWORK}
+        ${QUARTZCORE_FRAMEWORK}
+        ${FOUNDATION_FRAMEWORK}
     )
 endif()
 

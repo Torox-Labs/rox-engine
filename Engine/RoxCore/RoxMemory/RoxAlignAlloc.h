@@ -15,7 +15,7 @@ inline void* alignAlloc(size_t size,size_t align)
 {
 #ifdef _MSC_VER
     return _aligned_malloc(size,align);
-#elif __MINGW32__
+#elif defined(__MINGW32__)
     return __mingw_aligned_malloc(size,align);
 #else
     void *result=0;
@@ -27,7 +27,7 @@ inline void alignFree(void *p)
 {
 #ifdef _MSC_VER
     _aligned_free(p);
-#elif __MINGW32__
+#elif defined(__MINGW32__)
     __mingw_aligned_free(p);
 #else
     free(p);

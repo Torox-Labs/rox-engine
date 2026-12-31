@@ -14,7 +14,7 @@
 
 #pragma once
 
-#if defined(__arm__) ||  defined(__ARM_NEON__)  ||  defined(__ARM_NEON) || defined(_M_ARM)
+#if defined(__aarch64__) || defined(__arm__) || defined(__ARM_NEON__) || defined(__ARM_NEON) || defined(_M_ARM) || defined(_M_ARM64)
     #define SIMD_NEON
 #endif
 

@@ -1,6 +1,8 @@
 # ====== Define Sources ======
 if(APPLE)
-file(GLOB_RECURSE APP_SRC CONFIGURE_DEPENDS "*.cpp" "*.mm" "*.h")
+file(GLOB_RECURSE APP_MM_SRC CONFIGURE_DEPENDS "*.mm")
+file(GLOB_RECURSE APP_SRC CONFIGURE_DEPENDS "*.cpp" "*.h")
+list(APPEND APP_SRC ${APP_MM_SRC})
 else()
 file(GLOB_RECURSE APP_SRC CONFIGURE_DEPENDS "*.cpp" "*.h")
 endif()
@@ -17,6 +19,30 @@ target_include_directories(RoxApp
 # ====== Link Interface Libraries ======
 target_compile_features(RoxApp PUBLIC cxx_std_17)
 target_link_libraries(RoxApp PRIVATE GLAD rox_sanitizer_options rox_engine_warnings)
+
+# ====== macOS (Cocoa + Metal) ======
+if(APPLE)
+    if(APP_MM_SRC)
+        set_source_files_properties(${APP_MM_SRC} PROPERTIES
+            COMPILE_OPTIONS "-fobjc-arc"
+        )
+    endif()
+    if(ROX_ENABLE_METAL)
+        target_compile_definitions(RoxApp PRIVATE ROX_ENABLE_METAL=1)
+    endif()
+    find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
+    find_library(QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
+    find_library(METAL_FRAMEWORK Metal REQUIRED)
+    find_library(COREGRAPHICS_FRAMEWORK CoreGraphics REQUIRED)
+    find_library(FOUNDATION_FRAMEWORK Foundation REQUIRED)
+    target_link_libraries(RoxApp PUBLIC
+        ${COCOA_FRAMEWORK}
+        ${QUARTZCORE_FRAMEWORK}
+        ${METAL_FRAMEWORK}
+        ${COREGRAPHICS_FRAMEWORK}
+        ${FOUNDATION_FRAMEWORK}
+    )
+endif()
 
 # ====== Linux (X11 + GLX) ======
 # Only Xlib is needed at build time. OpenGL/GLX is loaded at runtime from

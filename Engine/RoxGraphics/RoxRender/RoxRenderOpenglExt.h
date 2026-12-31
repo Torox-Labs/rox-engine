@@ -122,5 +122,25 @@ typedef int (*PFNGLXGETSWAPINTERVALEXTPROC)(Display*, GLXDrawable);
 #ifndef GL_STACK_UNDERFLOW
 #define GL_STACK_UNDERFLOW                  0x0504
 #endif
+
+#elif defined(__APPLE__)
+
+// ==== GL Constants Compatibility (Core Profile) ====
+
+#ifndef GL_LUMINANCE
+#define GL_LUMINANCE                        0x1909
+#endif
+
+#ifndef GL_LUMINANCE_ALPHA
+#define GL_LUMINANCE_ALPHA                  0x190A
+#endif
+
+#ifndef GL_STACK_OVERFLOW
+#define GL_STACK_OVERFLOW                   0x0503
+#endif
+
+#ifndef GL_STACK_UNDERFLOW
+#define GL_STACK_UNDERFLOW                  0x0504
+#endif
 #endif
 

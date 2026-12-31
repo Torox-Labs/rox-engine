@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         build_type: [Debug, Release]
 
     steps:
@@ -31,8 +31,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libx11-dev
 
-      - name: Configure CMake (Linux)
-        if: runner.os == 'Linux'
+      - name: Configure CMake (Linux/macOS)
+        if: runner.os != 'Windows'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DROX_BUILD_TESTS=ON
 
       - name: Configure CMake (Windows)
@@ -44,6 +44,36 @@ jobs:
 
       - name: Run Unit Tests
         run: ctest --test-dir build --output-on-failure -C ${{ matrix.build_type }}
+
+  macos-universal:
+    name: Build & Test (macos-latest / Universal2 x86_64+arm64)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Universal2 Release)
+        run: cmake --preset macos-universal-release
+
+      - name: Build (Universal2 Release)
+        run: cmake --build --preset macos-universal-release --parallel
+
+      - name: Verify Universal2 Architecture Slices
+        run: |
+          for f in \
+            build/macos-universal-release/lib/Release/librox_engine.dylib \
+            build/macos-universal-release/lib/Release/libRoxRender.a \
+            build/macos-universal-release/lib/Release/libRoxApp.a \
+            build/macos-universal-release/lib/Release/libRoxMath.a; do
+            ARCHS=$(lipo -archs "$f")
+            echo "$f: $ARCHS"
+            echo "$ARCHS" | grep -q "x86_64"
+            echo "$ARCHS" | grep -q "arm64"
+          done
+
+      - name: Run Unit Tests (Universal2 Release)
+        run: ctest --preset macos-universal-release --output-on-failure
 
   asan-ubsan:
     name: Build & Test (ubuntu-24.04 / ASan+UBSan)

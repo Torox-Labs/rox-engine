@@ -13,8 +13,6 @@
 #include <stdexcept>
 #include <string>
 
-#ifndef __APPLE__ //implemented in app.mm
-
 namespace RoxApp
 {
 	RoxApp::RoxApp()
@@ -81,5 +79,3 @@ namespace RoxApp
 		platform_adapter->finish(*this);
 	}
 }
-
-#endif
