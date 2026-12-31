@@ -174,6 +174,10 @@ const State &getState();
 
 void applyState(bool ignore_cache=false);
 
+bool beginFrame();
+void endFrame();
+void onResize(unsigned int width, unsigned int height);
+
 //artificial restrictions for consistent behaviour among platforms
 void setPlatformRestrictions(bool ignore);
 bool isPlatformRestrictionsIgnored();

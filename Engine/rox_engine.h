@@ -7,7 +7,7 @@
 #else
 #define ROX_ENGINE_API __declspec(dllimport)
 #endif
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
 #ifdef ROX_ENGINE_EXPORTS
 #define ROX_ENGINE_API __attribute__((visibility("default")))
 #else

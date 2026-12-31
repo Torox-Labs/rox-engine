@@ -22,6 +22,10 @@
 #include "RoxLinuxAdapter.h"
 #endif
 
+#ifdef ROX_PLATFORM_APPLE
+#include "RoxMacAdapter.h"
+#endif
+
 namespace RoxApp
 {
 	IRoxPlatformAdapter* createPlatformAdapter()
@@ -32,6 +36,8 @@ namespace RoxApp
 		return new RoxAndroidAdapter();
 #elif defined(ROX_PLATFORM_LINUX)
 		return new RoxLinuxAdapter();
+#elif defined(ROX_PLATFORM_APPLE)
+		return new RoxMacAdapter();
 #else
 		return nullptr;
 #endif

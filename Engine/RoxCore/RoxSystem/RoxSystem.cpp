@@ -25,6 +25,10 @@
 #include <string>
 
 #ifdef ROX_PLATFORM_APPLE
+    #include <mach-o/dyld.h>
+    #include <climits>
+    #include <cstring>
+    #include <vector>
 #elif defined(ROX_PLATFORM_WINDOWS)
     #include <windows.h>
     #include <cstring>
@@ -80,6 +84,22 @@ const char *getAppPath()
         (void)max_path;
         (void)buf;
 #ifdef ROX_PLATFORM_APPLE
+        uint32_t size = 0;
+        _NSGetExecutablePath(nullptr, &size);
+        if (size > 0)
+        {
+            std::vector<char> raw(size + 1, '\0');
+            if (_NSGetExecutablePath(raw.data(), &size) == 0)
+            {
+                char resolved[PATH_MAX];
+                const char* src = realpath(raw.data(), resolved) ? resolved : raw.data();
+                std::strncpy(buf, src, max_path - 1);
+                buf[max_path - 1] = '\0';
+                char* last_slash = std::strrchr(buf, '/');
+                if (last_slash)
+                    *(last_slash + 1) = '\0';
+            }
+        }
 #elif defined(ROX_PLATFORM_WINDOWS)
 
         const DWORD len=GetModuleFileNameA(0,
@@ -155,7 +175,22 @@ const char *getUserPath()
         result.valid=true;
         result.path=buf;
 
-#elif TARGET_OS_IPHONE || TARGET_IPHONE_SIMULATOR
+#elif defined(ROX_PLATFORM_APPLE)
+
+        const char *home=getenv("HOME");
+        if(!home || !home[0])
+        {
+            const passwd *pw=getpwuid(getuid());
+            home=pw ? pw->pw_dir : 0;
+        }
+
+        if(!home || !home[0])
+            return result;
+
+        snprintf(buf, max_path, "%s/Library/Application Support/", home);
+        result.valid=true;
+        result.path=buf;
+
 #elif defined(ROX_PLATFORM_LINUX)
 
         // XDG Base Directory spec: $XDG_DATA_HOME, otherwise ~/.local/share

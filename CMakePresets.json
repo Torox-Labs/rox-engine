@@ -47,6 +47,28 @@
         "ROX_ENABLE_TSAN": "ON",
         "ROX_BUILD_TESTS": "ON"
       }
+    },
+    {
+      "name": "macos-universal-debug",
+      "displayName": "macOS Universal2 Debug (x86_64 + arm64)",
+      "description": "Universal2 Debug build targeting both Intel and Apple Silicon Macs",
+      "binaryDir": "${sourceDir}/build/macos-universal-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_OSX_ARCHITECTURES": "x86_64;arm64",
+        "ROX_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "macos-universal-release",
+      "displayName": "macOS Universal2 Release (x86_64 + arm64)",
+      "description": "Universal2 Release build targeting both Intel and Apple Silicon Macs",
+      "binaryDir": "${sourceDir}/build/macos-universal-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_ARCHITECTURES": "x86_64;arm64",
+        "ROX_BUILD_TESTS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -65,6 +87,14 @@
     {
       "name": "tsan",
       "configurePreset": "tsan"
+    },
+    {
+      "name": "macos-universal-debug",
+      "configurePreset": "macos-universal-debug"
+    },
+    {
+      "name": "macos-universal-release",
+      "configurePreset": "macos-universal-release"
     }
   ],
   "testPresets": [
@@ -94,11 +124,36 @@
       }
     },
     {
+      "name": "macos-asan-ubsan",
+      "configurePreset": "asan-ubsan",
+      "environment": {
+        "ASAN_OPTIONS": "halt_on_error=1",
+        "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
       "name": "tsan",
       "configurePreset": "tsan",
       "environment": {
         "TSAN_OPTIONS": "halt_on_error=1"
       },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-universal-debug",
+      "configurePreset": "macos-universal-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-universal-release",
+      "configurePreset": "macos-universal-release",
       "output": {
         "outputOnFailure": true
       }

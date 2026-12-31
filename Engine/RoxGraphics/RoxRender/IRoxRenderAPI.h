@@ -207,6 +207,10 @@ namespace RoxRender
 
 		virtual bool isTransformFeedbackSupported() { return false; }
 
+		virtual bool beginFrame() { return true; }
+		virtual void endFrame() {}
+		virtual void onResize(uint width, uint height) { (void)width; (void)height; }
+
 		virtual void invalidateCachedState(){}
 		virtual void applyState(const State& s){}
 	};
@@ -215,6 +219,7 @@ namespace RoxRender
 	enum RENDER_API
 	{
 		RENDER_API_OPENGL,
+		RENDER_API_METAL,
 		RENDER_API_CUSTOM
 	};
 
