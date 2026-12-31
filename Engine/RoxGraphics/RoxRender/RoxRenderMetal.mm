@@ -181,6 +181,7 @@ struct MetalContext
     id<CAMetalDrawable> current_drawable = nil;
     id<MTLCommandBuffer> current_cmd_buffer = nil;
     id<MTLRenderCommandEncoder> current_encoder = nil;
+    MTLRenderPassDescriptor* current_render_pass_desc = nil;
     int active_target = -2; // -2 = none, -1 = swapchain, >= 0 = fbo idx
 
     // Shared fallback attribute buffer (0, 0, 0, 1) at buffer(30)
@@ -309,6 +310,7 @@ struct MetalContext
             [current_encoder endEncoding];
             current_encoder = nil;
         }
+        current_render_pass_desc = nil;
         active_target = -2;
     }
 
@@ -1347,8 +1349,8 @@ int createTextureInternal(const void* data_a[6],
     const bool is_depth = (format == RoxTexture::DEPTH16 || format == RoxTexture::DEPTH32);
     const bool is_compressed = (format >= RoxTexture::DXT1);
     const bool has_data = (data_a != nullptr && data_a[0] != nullptr);
-    const bool wants_auto_mips = (mip_count < 0 && has_data && !is_depth && !is_compressed);
     const unsigned int max_mips = computeMaxMipLevels(width, height);
+    const bool wants_auto_mips = (mip_count < 0 && has_data && !is_depth && !is_compressed && max_mips > 1);
     const unsigned int actual_mips = wants_auto_mips ? max_mips :
                                      (mip_count > 1 ? std::min<unsigned int>(static_cast<unsigned int>(mip_count), max_mips) : 1u);
 
@@ -1578,6 +1580,53 @@ void* RoxRenderMetal::getMetalDevice() const
     return (__bridge void*)c.device;
 }
 
+void* RoxRenderMetal::getMetalCommandQueue() const
+{
+    MetalContext& c = ctx();
+    c.ensureDevice();
+    return (__bridge void*)c.command_queue;
+}
+
+void* RoxRenderMetal::getActiveCommandBuffer() const
+{
+    MetalContext& c = ctx();
+    return (__bridge void*)c.current_cmd_buffer;
+}
+
+void* RoxRenderMetal::getActiveRenderCommandEncoder()
+{
+    MetalContext& c = ctx();
+    if (!c.in_frame || !c.current_cmd_buffer)
+        return nullptr;
+
+    if (!c.current_encoder || c.active_target != -1)
+    {
+        c.endEncoder();
+        const float zero_rgba[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        MTLRenderPassDescriptor* rp = buildRenderPassDesc(-1, false, false, false, zero_rgba, 1.0f, 0);
+        if (!rp)
+            return nullptr;
+        c.current_render_pass_desc = rp;
+        c.current_encoder = [c.current_cmd_buffer renderCommandEncoderWithDescriptor:rp];
+        c.active_target = -1;
+    }
+    return (__bridge void*)c.current_encoder;
+}
+
+void* RoxRenderMetal::getActiveRenderPassDescriptor()
+{
+    MetalContext& c = ctx();
+    if (!c.in_frame || !c.current_cmd_buffer)
+        return nullptr;
+
+    if (!c.current_render_pass_desc || c.active_target != -1)
+    {
+        if (!getActiveRenderCommandEncoder())
+            return nullptr;
+    }
+    return (__bridge void*)c.current_render_pass_desc;
+}
+
 bool RoxRenderMetal::isUnifiedMemory() const
 {
     MetalContext& c = ctx();
@@ -1650,6 +1699,7 @@ bool RoxRenderMetal::beginFrame()
     c.current_drawable = drawable;
     c.current_cmd_buffer = [c.command_queue commandBuffer];
     c.current_encoder = nil;
+    c.current_render_pass_desc = nil;
     c.active_target = -2;
     c.headless_cmd = false;
     c.in_frame = true;
@@ -1670,6 +1720,7 @@ void RoxRenderMetal::endFrame()
 
     c.current_cmd_buffer = nil;
     c.current_drawable = nil;
+    c.current_render_pass_desc = nil;
     c.in_frame = false;
     c.frame_index = (c.frame_index + 1) % kMaxFramesInFlight;
 
@@ -2076,7 +2127,7 @@ void RoxRenderMetal::updateTexture(int idx, const void* data, uint x, uint y, ui
                      mipmapLevel:static_cast<NSUInteger>(target_mip)
                        withBytes:upload_ptr
                      bytesPerRow:row_bytes];
-        if (t.has_mip && mip < 0)
+        if (t.has_mip && mip < 0 && t.texture.mipmapLevelCount > 1)
         {
             c.runImmediateBlit(^(id<MTLBlitCommandEncoder> blit) {
                 [blit generateMipmapsForTexture:t.texture];
@@ -2100,7 +2151,7 @@ void RoxRenderMetal::updateTexture(int idx, const void* data, uint x, uint y, ui
                     destinationSlice:0
                     destinationLevel:static_cast<NSUInteger>(target_mip)
                    destinationOrigin:MTLOriginMake(x, y, 0)];
-                if (t.has_mip && mip < 0)
+                if (t.has_mip && mip < 0 && t.texture.mipmapLevelCount > 1)
                     [blit generateMipmapsForTexture:t.texture];
             });
         }
@@ -2324,7 +2375,7 @@ void RoxRenderMetal::resolveTarget(int idx)
         if (a.tex_idx < 0 || !s_textures.isValid(a.tex_idx))
             continue;
         const MetalTexObj& tex = s_textures.get(a.tex_idx);
-        if (tex.has_mip && tex.texture)
+        if (tex.has_mip && tex.texture && tex.texture.mipmapLevelCount > 1)
         {
             c.runImmediateBlit(^(id<MTLBlitCommandEncoder> blit) {
                 [blit generateMipmapsForTexture:tex.texture];
@@ -2405,6 +2456,8 @@ void RoxRenderMetal::clear(const ViewportState& s, bool color, bool depth, bool 
             s.target, color, depth, stencil, s.clear_color, s.clear_depth, s.clear_stencil);
         if (!rp)
             return;
+        if (s.target < 0)
+            c.current_render_pass_desc = rp;
         c.current_encoder = [c.current_cmd_buffer renderCommandEncoderWithDescriptor:rp];
         c.active_target = s.target;
     }
@@ -2414,6 +2467,8 @@ void RoxRenderMetal::clear(const ViewportState& s, bool color, bool depth, bool 
             s.target, false, false, false, s.clear_color, s.clear_depth, s.clear_stencil);
         if (!rp)
             return;
+        if (s.target < 0)
+            c.current_render_pass_desc = rp;
         c.current_encoder = [c.current_cmd_buffer renderCommandEncoderWithDescriptor:rp];
         c.active_target = s.target;
         drawScissoredClear(c.current_encoder, target, s, color, depth, is_offscreen);
@@ -2448,6 +2503,8 @@ void RoxRenderMetal::draw(const State& s)
             s.target, false, false, false, s.clear_color, s.clear_depth, s.clear_stencil);
         if (!rp)
             return;
+        if (s.target < 0)
+            c.current_render_pass_desc = rp;
         c.current_encoder = [c.current_cmd_buffer renderCommandEncoderWithDescriptor:rp];
         c.active_target = s.target;
     }

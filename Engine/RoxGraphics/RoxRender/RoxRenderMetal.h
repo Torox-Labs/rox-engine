@@ -72,6 +72,10 @@ public:
     // Surface bridge for RoxMacAdapter (caMetalLayer is a CAMetalLayer*)
     void setMetalLayer(void* caMetalLayer, uint width, uint height, int antialiasing);
     void* getMetalDevice() const;
+    void* getMetalCommandQueue() const;
+    void* getActiveCommandBuffer() const;
+    void* getActiveRenderCommandEncoder();
+    void* getActiveRenderPassDescriptor();
     void waitIdle();
     bool isUnifiedMemory() const;
 
